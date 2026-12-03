@@ -44,6 +44,24 @@ pub struct LaunchContext {
     pub log_file: PathBuf,
     pub skins_restorer_compat: bool,
     pub appcds: AppCds,
+    pub quick_play_singleplayer: Option<String>,
+    pub quick_play_multiplayer: Option<String>,
+    pub extra_classpath_jars: Vec<PathBuf>,
+}
+
+#[must_use]
+pub fn supports_quick_play(minecraft_version: &str) -> bool {
+    let trimmed = minecraft_version.trim();
+    let core = trimmed.split(['-', ' ']).next().unwrap_or(trimmed);
+    let mut parts = core.split('.');
+    let Some(major) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
+        return false;
+    };
+    let minor = parts
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    major > 1 || (major == 1 && minor >= 20)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -79,12 +97,18 @@ pub fn build_launch_plan(ctx: &LaunchContext) -> Result<LaunchPlan> {
     } else {
         ":"
     };
-    let cp_entries = build_classpath(
+    let mut cp_entries: Vec<PathBuf> = ctx
+        .extra_classpath_jars
+        .iter()
+        .filter(|path| path.is_file())
+        .cloned()
+        .collect();
+    cp_entries.extend(build_classpath(
         &ctx.version.libraries,
         &ctx.libraries_dir,
         &ctx.client_jar,
         "https://libraries.minecraft.net",
-    );
+    ));
     let classpath = cp_entries
         .iter()
         .map(|p| p.display().to_string())
@@ -101,6 +125,10 @@ pub fn build_launch_plan(ctx: &LaunchContext) -> Result<LaunchPlan> {
 
     let features = RuleFeatures {
         has_custom_resolution: ctx.resolution.is_some(),
+        has_quick_plays_support: ctx.quick_play_singleplayer.is_some()
+            || ctx.quick_play_multiplayer.is_some(),
+        is_quick_play_singleplayer: ctx.quick_play_singleplayer.is_some(),
+        is_quick_play_multiplayer: ctx.quick_play_multiplayer.is_some(),
         ..RuleFeatures::default()
     };
 
@@ -136,8 +164,8 @@ pub fn build_launch_plan(ctx: &LaunchContext) -> Result<LaunchPlan> {
         resolution_width: ctx.resolution.map(|(w, _)| w.to_string()),
         resolution_height: ctx.resolution.map(|(_, h)| h.to_string()),
         quick_play_path: None,
-        quick_play_singleplayer: None,
-        quick_play_multiplayer: None,
+        quick_play_singleplayer: ctx.quick_play_singleplayer.clone(),
+        quick_play_multiplayer: ctx.quick_play_multiplayer.clone(),
         quick_play_realms: None,
     };
     let map = subs.as_map();
@@ -239,6 +267,22 @@ pub fn build_launch_plan(ctx: &LaunchContext) -> Result<LaunchPlan> {
             game.push(w.to_string());
             game.push("--height".to_string());
             game.push(h.to_string());
+        }
+    }
+    if let Some(server_addr) = &ctx.quick_play_multiplayer {
+        if !game.iter().any(|a| a == "--quickPlayMultiplayer")
+            && !game.iter().any(|a| a == "--server")
+        {
+            if supports_quick_play(&ctx.version.id) {
+                game.push("--quickPlayMultiplayer".to_string());
+                game.push(server_addr.clone());
+            } else {
+                let (host, port) = crate::instance::servers::split_host_port(server_addr);
+                game.push("--server".to_string());
+                game.push(host);
+                game.push("--port".to_string());
+                game.push(port.to_string());
+            }
         }
     }
     if ctx.fullscreen && !game.iter().any(|a| a == "--fullscreen") {
@@ -641,7 +685,20 @@ mod tests {
             extra_game_args: String::new(),
             log_file: PathBuf::from("/tmp/game.log"),
             skins_restorer_compat: true,
+            quick_play_singleplayer: None,
+            quick_play_multiplayer: None,
+            extra_classpath_jars: Vec::new(),
         }
+    }
+
+    #[test]
+    fn quick_play_version_detection() {
+        assert!(!supports_quick_play("1.19.4"));
+        assert!(!supports_quick_play("1.16.5"));
+        assert!(supports_quick_play("1.20"));
+        assert!(supports_quick_play("1.20.4"));
+        assert!(supports_quick_play("1.21.4"));
+        assert!(supports_quick_play("26.1"));
     }
 
     #[test]

@@ -53,67 +53,250 @@ impl GpuPreference {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeKind {
+    #[default]
+    Aether,
     Monochrome,
     Gloss,
     Aurora,
-    #[default]
     Halloween,
     SoftPink,
     SoftBrown,
+    Obsidian,
+    Emerald,
+    Crimson,
+    Nord,
+    PaperLight,
+    FrostLight,
 }
 
 impl ThemeKind {
+    #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Aether => "Aether",
             Self::Monochrome => "Monochrome",
             Self::Gloss => "Gloss",
             Self::Aurora => "Aurora",
             Self::Halloween => "Halloween",
             Self::SoftPink => "Soft pink",
             Self::SoftBrown => "Soft brown",
+            Self::Obsidian => "Obsidian",
+            Self::Emerald => "Emerald",
+            Self::Crimson => "Crimson",
+            Self::Nord => "Nord",
+            Self::PaperLight => "Paper light",
+            Self::FrostLight => "Frost light",
         }
     }
 
-    pub const fn all() -> [Self; 6] {
+    #[must_use]
+    pub const fn short_badge(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Aether => ("★", "Aether"),
+            Self::Monochrome => ("○", "Mono"),
+            Self::Gloss => ("✨", "Gloss"),
+            Self::Aurora => ("🌌", "Aurora"),
+            Self::Halloween => ("🎃", "Spooky"),
+            Self::SoftPink => ("🌸", "Pink"),
+            Self::SoftBrown => ("🍂", "Brown"),
+            Self::Obsidian => ("●", "OLED"),
+            Self::Emerald => ("♦", "Emerald"),
+            Self::Crimson => ("♦", "Crimson"),
+            Self::Nord => ("❄", "Nord"),
+            Self::PaperLight => ("☀", "Paper"),
+            Self::FrostLight => ("❄", "Frost"),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_light(self) -> bool {
+        matches!(self, Self::PaperLight | Self::FrostLight)
+    }
+
+    #[must_use]
+    pub const fn dark_themes() -> [Self; 11] {
         [
+            Self::Aether,
             Self::Monochrome,
+            Self::Obsidian,
             Self::Gloss,
             Self::Aurora,
+            Self::Emerald,
+            Self::Nord,
+            Self::Crimson,
             Self::Halloween,
             Self::SoftPink,
             Self::SoftBrown,
         ]
     }
+
+    #[must_use]
+    pub const fn light_themes() -> [Self; 2] {
+        [Self::PaperLight, Self::FrostLight]
+    }
+
+    #[must_use]
+    pub const fn all() -> [Self; 13] {
+        [
+            Self::Aether,
+            Self::Monochrome,
+            Self::Obsidian,
+            Self::Gloss,
+            Self::Aurora,
+            Self::Emerald,
+            Self::Nord,
+            Self::Crimson,
+            Self::Halloween,
+            Self::SoftPink,
+            Self::SoftBrown,
+            Self::PaperLight,
+            Self::FrostLight,
+        ]
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum UiStyle {
+    #[default]
+    Classic,
+    Studio,
+}
+
+impl UiStyle {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "Classic",
+            Self::Studio => "Studio",
+        }
+    }
+
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Classic => "Clean, crisp cards and the familiar MONORYX home layout.",
+            Self::Studio => {
+                "Full-bleed screenshot hero banner, unified rounded surfaces, and modern polish."
+            }
+        }
+    }
+
+    #[must_use]
+    pub const fn all() -> [Self; 2] {
+        [Self::Classic, Self::Studio]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum UiDensity {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+impl UiDensity {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Comfortable => "Comfortable",
+            Self::Compact => "Compact",
+        }
+    }
+
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Comfortable => "Generous breathing room for cards and lists.",
+            Self::Compact => "Tighter margins to fit more instances and mods on screen.",
+        }
+    }
+
+    #[must_use]
+    pub const fn all() -> [Self; 2] {
+        [Self::Comfortable, Self::Compact]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FontChoice {
+    #[default]
+    Default,
+    SystemSans,
+    Geometric,
+    ClassicSerif,
+    Monospace,
+    SystemFamily(String),
+    CustomFile(String),
+}
+
+impl FontChoice {
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::Default => "Default".to_string(),
+            Self::SystemSans => "System Sans".to_string(),
+            Self::Geometric => "Geometric".to_string(),
+            Self::ClassicSerif => "Classic Serif".to_string(),
+            Self::Monospace => "Monospace".to_string(),
+            Self::SystemFamily(name) => name.clone(),
+            Self::CustomFile(file) => file
+                .trim_end_matches(".ttf")
+                .trim_end_matches(".otf")
+                .trim_end_matches(".TTF")
+                .trim_end_matches(".OTF")
+                .to_string(),
+        }
+    }
+
+    #[must_use]
+    pub fn presets() -> [Self; 5] {
+        [
+            Self::Default,
+            Self::SystemSans,
+            Self::Geometric,
+            Self::ClassicSerif,
+            Self::Monospace,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum UiLayout {
     Sidebar,
     #[default]
     Topbar,
+    Rail,
 }
 
 impl UiLayout {
+    #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Sidebar => "Sidebar",
             Self::Topbar => "Top bar",
+            Self::Rail => "Icon rail",
         }
     }
 
+    #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
             Self::Sidebar => "Classic vertical navigation with every page one click away.",
             Self::Topbar => "Compact header with quick play, global search, and a status strip.",
+            Self::Rail => "Sleek collapsible icon rail that maximizes workspace width.",
         }
     }
 
-    pub const fn all() -> [Self; 2] {
-        [Self::Sidebar, Self::Topbar]
+    #[must_use]
+    pub const fn all() -> [Self; 3] {
+        [Self::Topbar, Self::Sidebar, Self::Rail]
     }
 }
 
@@ -369,9 +552,25 @@ pub struct LauncherConfig {
     #[serde(default)]
     pub discord: crate::discord::Settings,
     #[serde(default)]
+    pub discord_v17_default_applied: bool,
+    #[serde(default)]
     pub theme: ThemeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_accent: Option<[u8; 3]>,
     #[serde(default)]
     pub ui_layout: UiLayout,
+    #[serde(default)]
+    pub ui_style: UiStyle,
+    #[serde(default)]
+    pub ui_density: UiDensity,
+    #[serde(default)]
+    pub font: FontChoice,
+    #[serde(default = "default_font_scale")]
+    pub font_scale: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_changelog_version: Option<String>,
+    #[serde(default = "default_true")]
+    pub show_changelog_on_update: bool,
     #[serde(default)]
     pub profile: Option<OfflineProfile>,
     #[serde(default)]
@@ -402,6 +601,8 @@ pub struct LauncherConfig {
     pub start_maximized: bool,
     #[serde(default = "default_true")]
     pub completed_onboarding: bool,
+    #[serde(default = "default_true")]
+    pub completed_tour: bool,
     #[serde(default = "default_parallel")]
     pub parallel_downloads: usize,
     #[serde(default)]
@@ -450,14 +651,25 @@ fn default_height() -> f32 {
 fn default_parallel() -> usize {
     6
 }
+fn default_font_scale() -> f32 {
+    1.0
+}
 
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             credentials_id: None,
             theme: ThemeKind::default(),
+            custom_accent: None,
             ui_layout: UiLayout::default(),
+            ui_style: UiStyle::default(),
+            ui_density: UiDensity::default(),
+            font: FontChoice::default(),
+            font_scale: default_font_scale(),
+            last_seen_changelog_version: None,
+            show_changelog_on_update: true,
             discord: crate::discord::Settings::default(),
+            discord_v17_default_applied: true,
             profile: None,
             close_action: CloseAction::Hide,
             remember_instance: true,
@@ -476,6 +688,7 @@ impl Default for LauncherConfig {
             window_height: default_height(),
             start_maximized: true,
             completed_onboarding: false,
+            completed_tour: false,
             parallel_downloads: 6,
             show_snapshots: false,
             boost_mode: false,
@@ -910,10 +1123,20 @@ mod tests {
     }
 
     #[test]
-    fn theme_options_include_aurora_without_changing_the_default() {
-        assert_eq!(ThemeKind::default(), ThemeKind::Halloween);
+    fn theme_options_default_to_aether_and_include_dark_and_light() {
+        assert_eq!(ThemeKind::default(), ThemeKind::Aether);
         assert!(ThemeKind::all().contains(&ThemeKind::Aurora));
-        assert_eq!(ThemeKind::Aurora.label(), "Aurora");
+        assert!(ThemeKind::all().contains(&ThemeKind::Halloween));
+        assert!(ThemeKind::all().contains(&ThemeKind::PaperLight));
+        assert!(ThemeKind::all().contains(&ThemeKind::FrostLight));
+        assert_eq!(ThemeKind::Aether.label(), "Aether");
+        assert!(ThemeKind::PaperLight.is_light());
+        assert!(ThemeKind::FrostLight.is_light());
+        assert!(!ThemeKind::Aether.is_light());
+        assert_eq!(
+            ThemeKind::dark_themes().len() + ThemeKind::light_themes().len(),
+            ThemeKind::all().len()
+        );
     }
 
     #[test]
@@ -924,20 +1147,38 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("config.toml");
         let config = LauncherConfig {
-            ui_layout: UiLayout::Sidebar,
+            ui_layout: UiLayout::Rail,
+            ui_style: UiStyle::Studio,
+            ui_density: UiDensity::Compact,
+            custom_accent: Some([100, 210, 180]),
+            font: FontChoice::SystemSans,
+            font_scale: 1.15,
+            last_seen_changelog_version: Some("1.7.0".to_string()),
+            show_changelog_on_update: false,
             ..Default::default()
         };
         config.save(&path).unwrap();
         let loaded = LauncherConfig::load(&path).unwrap();
-        assert_eq!(loaded.ui_layout, UiLayout::Sidebar);
+        assert_eq!(loaded.ui_layout, UiLayout::Rail);
+        assert_eq!(loaded.ui_style, UiStyle::Studio);
+        assert_eq!(loaded.ui_density, UiDensity::Compact);
+        assert_eq!(loaded.custom_accent, Some([100, 210, 180]));
+        assert_eq!(loaded.font, FontChoice::SystemSans);
+        assert!((loaded.font_scale - 1.15).abs() < 0.001);
+        assert_eq!(loaded.last_seen_changelog_version.as_deref(), Some("1.7.0"));
+        assert!(!loaded.show_changelog_on_update);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("ui_layout = \"sidebar\""));
+        assert!(text.contains("ui_layout = \"rail\""));
 
-        assert_eq!(
-            toml::from_str::<LauncherConfig>("").unwrap().ui_layout,
-            UiLayout::Topbar
-        );
-        assert_eq!(UiLayout::all().len(), 2);
+        let legacy: LauncherConfig = toml::from_str("theme = \"halloween\"\n").unwrap();
+        assert_eq!(legacy.theme, ThemeKind::Halloween);
+        assert_eq!(legacy.ui_layout, UiLayout::Topbar);
+        assert_eq!(legacy.ui_style, UiStyle::Classic);
+        assert_eq!(legacy.ui_density, UiDensity::Comfortable);
+        assert_eq!(legacy.font, FontChoice::Default);
+        assert!((legacy.font_scale - 1.0).abs() < 0.001);
+        assert!(legacy.show_changelog_on_update);
+        assert_eq!(UiLayout::all().len(), 3);
     }
 
     #[test]

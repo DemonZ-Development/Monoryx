@@ -16,6 +16,16 @@ pub fn fetch_loader_versions(state: &AppState, loader: LoaderKind, mc: String, f
         ));
         return;
     }
+    if loader == LoaderKind::Custom {
+        let mut profiles = crate::loaders::custom::list_local_custom_profiles(&state.paths);
+        if !profiles.iter().any(|p| p == "custom") {
+            profiles.insert(0, "custom".to_string());
+        }
+        let _ = state
+            .tx
+            .send(AppEvent::LoaderVersions(loader, key, Ok(profiles)));
+        return;
+    }
     let http = state.http.clone();
     let metadata_dir = state.paths.metadata_dir();
     let tx = state.tx.clone();
@@ -76,6 +86,77 @@ pub fn create_and_install(
     }
 }
 
+pub fn create_and_install_custom(
+    state: &mut AppState,
+    name: String,
+    mc: String,
+    custom_software_label: String,
+    selected_profile: String,
+    custom_version_json_path: String,
+    custom_extra_jars: Vec<String>,
+) {
+    let profile_id = if !custom_version_json_path.trim().is_empty() {
+        match crate::loaders::custom::import_custom_version_json(
+            &state.paths,
+            std::path::Path::new(custom_version_json_path.trim()),
+        ) {
+            Ok(id) => id,
+            Err(error) => {
+                state.fail(error.user_message());
+                return;
+            }
+        }
+    } else if !selected_profile.trim().is_empty() && selected_profile != "custom" {
+        selected_profile.trim().to_string()
+    } else {
+        "custom".to_string()
+    };
+    let mut cfg = match create_instance_with_defaults(
+        &state.instances,
+        &state.config.memory,
+        name,
+        mc,
+        LoaderKind::Custom,
+        profile_id.clone(),
+    ) {
+        Ok(cfg) => cfg,
+        Err(error) => {
+            state.fail(error.user_message());
+            return;
+        }
+    };
+    cfg.custom_software_label = custom_software_label.trim().to_string();
+    if profile_id != "custom" {
+        cfg.custom_version_json = profile_id;
+    }
+    let inst_dir = state.instances.instance_dir(&cfg.id);
+    for jar_path in custom_extra_jars {
+        let trimmed = jar_path.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match crate::loaders::custom::attach_custom_jar(&inst_dir, std::path::Path::new(trimmed)) {
+            Ok(file_name) => {
+                if !cfg.custom_extra_jars.contains(&file_name) {
+                    cfg.custom_extra_jars.push(file_name);
+                }
+            }
+            Err(error) => {
+                state.fail(error.user_message());
+                return;
+            }
+        }
+    }
+    if let Err(error) = state.instances.save(&cfg) {
+        state.fail(error.user_message());
+        return;
+    }
+    state.refresh_instances();
+    state.selected_instance = Some(cfg.id.clone());
+    repair_instance(state, cfg.id);
+    state.set_page(crate::app::events::Page::Downloads);
+}
+
 fn create_instance_with_defaults(
     manager: &crate::instance::manager::InstanceManager,
     memory: &crate::config::MemoryDefaults,
@@ -130,12 +211,20 @@ pub async fn install_instance_inner(
         .ensure_game_dirs(instance_id)
         .map_err(|e| e.user_message())?;
     let loader = crate::loaders::loader_for(cfg.loader);
+    let effective_loader_ver =
+        if cfg.loader == LoaderKind::Custom && !cfg.custom_version_json.trim().is_empty() {
+            cfg.custom_version_json.as_str()
+        } else {
+            cfg.loader_version.as_str()
+        };
     let resolved = loader
-        .install(dm, paths, &cfg.minecraft_version, &cfg.loader_version)
+        .install(dm, paths, &cfg.minecraft_version, effective_loader_ver)
         .await
         .map_err(|e| e.user_message())?;
     cfg.resolved_version_id = resolved.id.clone();
-    if cfg.loader != LoaderKind::Vanilla && cfg.loader_version.is_empty() {
+    if !matches!(cfg.loader, LoaderKind::Vanilla | LoaderKind::Custom)
+        && cfg.loader_version.is_empty()
+    {
         cfg.loader_version = guess_loader_version(cfg.loader, &cfg.minecraft_version, &resolved.id)
             .unwrap_or_default();
     }
@@ -159,12 +248,33 @@ fn guess_loader_version(loader: LoaderKind, mc: &str, resolved_id: &str) -> Opti
         LoaderKind::Neoforge => resolved_id
             .strip_prefix("neoforge-")
             .or_else(|| resolved_id.strip_prefix(&format!("{mc}-neoforge-")))?,
-        LoaderKind::Vanilla => return None,
+        LoaderKind::Vanilla | LoaderKind::Custom => return None,
     };
     (!version.is_empty()).then(|| version.to_string())
 }
 
 pub fn play_instance(state: &mut AppState, instance_id: String) {
+    play_instance_target(state, instance_id, None, None);
+}
+
+pub fn play_instance_world(
+    state: &mut AppState,
+    instance_id: String,
+    quick_play_world: Option<String>,
+) {
+    play_instance_target(state, instance_id, quick_play_world, None);
+}
+
+pub fn play_instance_server(state: &mut AppState, instance_id: String, server_address: String) {
+    play_instance_target(state, instance_id, None, Some(server_address));
+}
+
+fn play_instance_target(
+    state: &mut AppState,
+    instance_id: String,
+    quick_play_world: Option<String>,
+    quick_play_server: Option<String>,
+) {
     if state.playing.values().any(|playing| *playing)
         || state
             .operations
@@ -176,7 +286,13 @@ pub fn play_instance(state: &mut AppState, instance_id: String) {
     state.last_exit.clear();
     state.error_dialog.clear();
     state.playing.insert(instance_id.clone(), true);
-    state.notify("Preparing Minecraft. See Downloads for progress.");
+    state.notify(if let Some(world) = &quick_play_world {
+        format!("Launching directly into world '{world}'...")
+    } else if let Some(server) = &quick_play_server {
+        format!("Launching directly into server '{server}'...")
+    } else {
+        "Preparing Minecraft. See Downloads for progress.".to_string()
+    });
     let operation_id = format!("launch-{instance_id}");
     state.operations.insert(
         operation_id.clone(),
@@ -209,6 +325,8 @@ pub fn play_instance(state: &mut AppState, instance_id: String) {
             &config,
             &java_list,
             &instance_id,
+            quick_play_world,
+            quick_play_server,
             &tx,
             &egui_ctx,
             &discord,
@@ -247,6 +365,8 @@ async fn play_inner(
     config: &crate::config::LauncherConfig,
     java_list: &[crate::java::runtime::JavaRuntime],
     instance_id: &str,
+    quick_play_world: Option<String>,
+    quick_play_server: Option<String>,
     tx: &std::sync::mpsc::Sender<AppEvent>,
     egui_ctx: &egui::Context,
     discord: &crate::discord::Presence,
@@ -264,11 +384,17 @@ async fn play_inner(
     };
     phase("Checking installation...");
     let mut cfg = instances.get(instance_id).map_err(|e| e.user_message())?;
-    discord.game_started(
+    let mod_count = instances.mod_count(instance_id);
+    let eco_mode = cfg.boost_mode.unwrap_or(config.boost_mode);
+    discord.game_started_rich(
         instance_id,
         &cfg.name,
         &cfg.minecraft_version,
-        cfg.loader.display_name(),
+        cfg.loader_badge(),
+        mod_count,
+        cfg.memory_max_mb,
+        eco_mode,
+        cfg.play_time_secs,
     );
     let mut account = config
         .active_account()
@@ -304,8 +430,14 @@ async fn play_inner(
         .map_err(|e| e.user_message())?;
     let version_id = if cfg.resolved_version_id.is_empty() {
         let loader = crate::loaders::loader_for(cfg.loader);
+        let effective_loader_ver =
+            if cfg.loader == LoaderKind::Custom && !cfg.custom_version_json.trim().is_empty() {
+                cfg.custom_version_json.as_str()
+            } else {
+                cfg.loader_version.as_str()
+            };
         let resolved = loader
-            .install(dm, paths, &cfg.minecraft_version, &cfg.loader_version)
+            .install(dm, paths, &cfg.minecraft_version, effective_loader_ver)
             .await
             .map_err(|e| e.user_message())?;
         cfg.resolved_version_id = resolved.id.clone();
@@ -425,6 +557,10 @@ async fn play_inner(
         .join("game")
         .join("logs")
         .join(format!("monoryx-{ts}.log"));
+    let extra_classpath_jars = crate::loaders::custom::resolve_custom_jars(
+        &instances.instance_dir(instance_id),
+        &cfg.custom_extra_jars,
+    );
     let ctx = crate::minecraft::launcher::LaunchContext {
         version: version.clone(),
         version_id: version_id.clone(),
@@ -477,8 +613,12 @@ async fn play_inner(
         },
         log_file: log_file.clone(),
         skins_restorer_compat: config.skins_restorer_compat,
+        quick_play_singleplayer: quick_play_world,
+        quick_play_multiplayer: quick_play_server,
+        extra_classpath_jars: extra_classpath_jars.clone(),
     };
-    let cp_entries = crate::minecraft::libraries::build_classpath(
+    let mut cp_entries = extra_classpath_jars;
+    cp_entries.extend(crate::minecraft::libraries::build_classpath(
         &version.libraries,
         &paths.libraries_dir(),
         &paths.versions_dir().join(&version_id).join(format!(
@@ -486,7 +626,7 @@ async fn play_inner(
             version.jar.as_deref().unwrap_or(&version_id)
         )),
         "https://libraries.minecraft.net",
-    );
+    ));
     let _ = tx.send(AppEvent::ClasspathResolved(
         instance_id.to_string(),
         cp_entries.clone(),
@@ -660,7 +800,7 @@ pub fn install_content(
         LoaderKind::Quilt => "quilt",
         LoaderKind::Forge => "forge",
         LoaderKind::Neoforge => "neoforge",
-        LoaderKind::Vanilla => "vanilla",
+        LoaderKind::Vanilla | LoaderKind::Custom => "vanilla",
     }
     .to_string();
     let cf_key = if state.config.curseforge.is_configured() {
@@ -744,7 +884,7 @@ pub fn scan_instance_updates(
         LoaderKind::Quilt => "quilt",
         LoaderKind::Forge => "forge",
         LoaderKind::Neoforge => "neoforge",
-        LoaderKind::Vanilla => "vanilla",
+        LoaderKind::Vanilla | LoaderKind::Custom => "vanilla",
     }
     .to_string();
     let instance_id = cfg.id.clone();
@@ -826,7 +966,7 @@ pub fn update_one(state: &mut AppState, info: crate::modrinth::updates::UpdateIn
         LoaderKind::Quilt => "quilt",
         LoaderKind::Forge => "forge",
         LoaderKind::Neoforge => "neoforge",
-        LoaderKind::Vanilla => "vanilla",
+        LoaderKind::Vanilla | LoaderKind::Custom => "vanilla",
     }
     .to_string();
     let slots = state.install_slots.clone();
@@ -882,7 +1022,7 @@ async fn compatible_loader_update(
     http: &reqwest::Client,
     cfg: &crate::instance::InstanceConfig,
 ) -> std::result::Result<Option<String>, String> {
-    if cfg.loader == LoaderKind::Vanilla {
+    if matches!(cfg.loader, LoaderKind::Vanilla | LoaderKind::Custom) {
         return Ok(None);
     }
     let latest = crate::loaders::loader_for(cfg.loader)
@@ -921,8 +1061,8 @@ pub fn install_loader_update(state: &mut AppState, instance_id: String, version:
         ));
         let result = async {
             let mut cfg = instances.get(&instance_id).map_err(|e| e.user_message())?;
-            if cfg.loader == LoaderKind::Vanilla {
-                return Err("Vanilla has no separate loader to update".to_string());
+            if matches!(cfg.loader, LoaderKind::Vanilla | LoaderKind::Custom) {
+                return Err("This instance does not use an auto-managed mod loader.".to_string());
             }
             let resolved = crate::loaders::loader_for(cfg.loader)
                 .install(&dm, &paths, &cfg.minecraft_version, &version)
@@ -1449,6 +1589,215 @@ pub fn start_microsoft_login(
             }
         }
     });
+}
+
+pub fn install_performance_bundle(state: &mut AppState) {
+    let Some(cfg) = state.selected() else {
+        state.notify("Select an instance first.");
+        return;
+    };
+    if !matches!(cfg.loader, LoaderKind::Fabric | LoaderKind::Neoforge) {
+        state.notify("Performance bundle is available on Fabric and NeoForge instances.");
+        return;
+    }
+    if let Some(reason) = state.install_blocker() {
+        state.fail(reason);
+        return;
+    }
+    let bundle = [
+        ("sodium", "Sodium"),
+        ("lithium", "Lithium"),
+        ("iris", "Iris Shaders"),
+    ];
+    let mut queued = 0usize;
+    for (slug, title) in bundle {
+        let already_installed = state.library_entries.iter().any(|entry| {
+            entry.kind == ContentKind::Mod
+                && (entry.project_slug.as_deref() == Some(slug)
+                    || entry.file_name.to_ascii_lowercase().starts_with(slug))
+        });
+        if !already_installed {
+            install_content(
+                state,
+                slug.to_string(),
+                slug.to_string(),
+                title.to_string(),
+                ContentKind::Mod,
+                None,
+            );
+            queued += 1;
+        }
+    }
+    if queued == 0 {
+        state.notify("Sodium, Lithium, and Iris are already installed.");
+    } else {
+        state.notify(format!("Queued {queued} performance mod(s) from Modrinth."));
+    }
+}
+
+pub fn add_local_content_file(
+    state: &mut AppState,
+    kind: ContentKind,
+    path: &std::path::Path,
+) -> std::result::Result<String, String> {
+    let Some(cfg) = state.selected() else {
+        return Err("Select an instance first.".to_string());
+    };
+    if kind == ContentKind::Mod && cfg.loader == LoaderKind::Vanilla {
+        return Err(
+            "Vanilla instances do not load mods. Switch to a modded or Custom Software instance."
+                .to_string(),
+        );
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Invalid file name.".to_string())?;
+    let safe_name = crate::utils::fs::safe_file_name(file_name).map_err(|e| e.user_message())?;
+    let target_dir = match kind {
+        ContentKind::Mod => state.instances.mods_dir(&cfg.id),
+        ContentKind::Resourcepack => state.instances.resourcepacks_dir(&cfg.id),
+        ContentKind::Shader => state.instances.shaderpacks_dir(&cfg.id),
+    };
+    std::fs::create_dir_all(&target_dir).map_err(|e| format!("Could not prepare folder: {e}"))?;
+    let dest = target_dir.join(safe_name);
+    std::fs::copy(path, &dest).map_err(|e| format!("Could not copy file: {e}"))?;
+    state.refresh_library();
+    Ok(safe_name.to_string())
+}
+
+fn classify_zip_drop(path: &std::path::Path) -> &'static str {
+    let Ok(file) = std::fs::File::open(path) else {
+        return "resourcepack";
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return "resourcepack";
+    };
+    let mut has_shaders = false;
+    let mut has_world = false;
+    for i in 0..archive.len().min(512) {
+        if let Ok(entry) = archive.by_index(i) {
+            let name = entry.name().replace('\\', "/");
+            if name == "monoryx-instance.json" {
+                return "export";
+            }
+            if name.starts_with("__MACOSX/") {
+                continue;
+            }
+            if name.eq_ignore_ascii_case("level.dat")
+                || name.to_ascii_lowercase().ends_with("/level.dat")
+                || name.eq_ignore_ascii_case("monoryx-world.json")
+            {
+                has_world = true;
+            }
+            if name.starts_with("shaders/") || name.contains("/shaders/") {
+                has_shaders = true;
+            }
+        }
+    }
+    if has_world {
+        "world"
+    } else if has_shaders {
+        "shader"
+    } else {
+        "resourcepack"
+    }
+}
+
+pub fn install_dropped_files(state: &mut AppState, paths: Vec<std::path::PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    let mut installed = Vec::new();
+    let mut errors = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            if crate::instance::worlds::has_world_in_dir(&path) {
+                if state.selected().is_some() {
+                    state.run_world_action(crate::app::state::WorldActionKind::ImportWorld(path));
+                    installed.push("world import started".to_string());
+                } else {
+                    errors.push("Select an instance before importing a world.".to_string());
+                }
+            } else {
+                errors.push(
+                    "Dropped folder does not contain a Minecraft world (level.dat).".to_string(),
+                );
+            }
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        match ext.as_str() {
+            "mrpack" => {
+                install_pack_file(state, path);
+                installed.push("modpack".to_string());
+            }
+            "json" => {
+                match crate::loaders::custom::import_custom_version_json(&state.paths, &path) {
+                    Ok(id) => installed.push(format!("custom profile {id}")),
+                    Err(err) => errors.push(err.user_message()),
+                }
+            }
+            "jar" => match add_local_content_file(state, ContentKind::Mod, &path) {
+                Ok(name) => installed.push(format!("mod {name}")),
+                Err(err) => errors.push(err),
+            },
+            "zip" => match classify_zip_drop(&path) {
+                "export" => {
+                    match crate::instance::export::import_instance_export(&state.instances, &path) {
+                        Ok(report) => {
+                            state.refresh_instances();
+                            state.selected_instance = Some(report.config.id.clone());
+                            installed.push(format!("instance {}", report.config.name));
+                        }
+                        Err(err) => errors.push(err.user_message()),
+                    }
+                }
+                "world" => {
+                    if state.selected().is_some() {
+                        state.run_world_action(crate::app::state::WorldActionKind::ImportWorld(
+                            path,
+                        ));
+                        installed.push("world import started".to_string());
+                    } else {
+                        errors.push("Select an instance before importing a world.".to_string());
+                    }
+                }
+                "shader" => match add_local_content_file(state, ContentKind::Shader, &path) {
+                    Ok(name) => installed.push(format!("shader {name}")),
+                    Err(err) => errors.push(err),
+                },
+                _ => match add_local_content_file(state, ContentKind::Resourcepack, &path) {
+                    Ok(name) => installed.push(format!("resource pack {name}")),
+                    Err(err) => errors.push(err),
+                },
+            },
+            "ttf" | "otf" => {
+                match crate::ui::fonts::import_custom_font(&path, &state.paths.fonts_dir()) {
+                    Ok(name) => {
+                        state.config.font = crate::config::FontChoice::CustomFile(name.clone());
+                        state.save_config();
+                        installed.push(format!("font {name}"));
+                    }
+                    Err(err) => errors.push(err),
+                }
+            }
+            _ => errors.push(format!(
+                "Unsupported file type: {}",
+                path.file_name().and_then(|n| n.to_str()).unwrap_or("file")
+            )),
+        }
+    }
+    if !installed.is_empty() {
+        state.notify(format!("Added {}", installed.join(", ")));
+    }
+    if !errors.is_empty() {
+        state.fail(errors.join("\n"));
+    }
 }
 
 #[cfg(test)]

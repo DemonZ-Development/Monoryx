@@ -14,8 +14,21 @@ in vec2 uv;
 out vec4 color;
 uniform sampler2D image;
 uniform vec2 axis;
+uniform vec2 screen_size;
+uniform vec2 cutout_center;
+uniform vec2 cutout_half;
+uniform float cutout_radius;
 void main() {
     if (axis == vec2(0.0)) {
+        if (cutout_half.x > 0.0 && cutout_half.y > 0.0) {
+            vec2 frag = uv * screen_size;
+            vec2 inner = max(cutout_half - vec2(cutout_radius), vec2(0.0));
+            vec2 q = abs(frag - cutout_center) - inner;
+            float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cutout_radius;
+            if (dist < 0.0) {
+                discard;
+            }
+        }
         color = texture(image, uv);
     } else {
         color = texture(image, uv) * 0.227027;
@@ -140,7 +153,12 @@ impl Resources {
         }
     }
 
-    unsafe fn draw(&self, texture: usize, axis: [f32; 2]) {
+    unsafe fn draw(
+        &self,
+        texture: usize,
+        axis: [f32; 2],
+        cutout: Option<([f32; 2], [f32; 2], f32)>,
+    ) {
         unsafe {
             self.gl.use_program(Some(self.program));
             self.gl.bind_vertex_array(Some(self.vao));
@@ -155,6 +173,34 @@ impl Resources {
                 self.gl.get_uniform_location(self.program, "axis").as_ref(),
                 axis[0],
                 axis[1],
+            );
+            self.gl.uniform_2_f32(
+                self.gl
+                    .get_uniform_location(self.program, "screen_size")
+                    .as_ref(),
+                self.screen[0] as f32,
+                self.screen[1] as f32,
+            );
+            let (center, half, radius) = cutout.unwrap_or(([0.0, 0.0], [0.0, 0.0], 0.0));
+            self.gl.uniform_2_f32(
+                self.gl
+                    .get_uniform_location(self.program, "cutout_center")
+                    .as_ref(),
+                center[0],
+                center[1],
+            );
+            self.gl.uniform_2_f32(
+                self.gl
+                    .get_uniform_location(self.program, "cutout_half")
+                    .as_ref(),
+                half[0],
+                half[1],
+            );
+            self.gl.uniform_1_f32(
+                self.gl
+                    .get_uniform_location(self.program, "cutout_radius")
+                    .as_ref(),
+                radius,
             );
             self.gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
@@ -181,9 +227,31 @@ struct Backdrop {
     resources: Option<Resources>,
     unavailable: bool,
     active: bool,
+    revision: u64,
 }
 
 pub fn paint(ctx: &egui::Context, painter: &egui::Painter, active: bool) {
+    paint_with_spotlight(ctx, painter, active, None, 0.0, 0);
+}
+
+pub fn paint_spotlight(
+    ctx: &egui::Context,
+    painter: &egui::Painter,
+    cutout: Option<egui::Rect>,
+    corner_radius: f32,
+    revision: u64,
+) {
+    paint_with_spotlight(ctx, painter, true, cutout, corner_radius, revision);
+}
+
+fn paint_with_spotlight(
+    ctx: &egui::Context,
+    painter: &egui::Painter,
+    active: bool,
+    cutout: Option<egui::Rect>,
+    corner_radius: f32,
+    revision: u64,
+) {
     let id = egui::Id::new("dialog-blur-resources");
     let shared = ctx.data_mut(|data| {
         data.get_temp_mut_or_default::<Arc<Mutex<Backdrop>>>(id)
@@ -207,17 +275,19 @@ pub fn paint(ctx: &egui::Context, painter: &egui::Painter, active: bool) {
             unsafe {
                 if !active {
                     backdrop.resources = None;
+                    backdrop.revision = 0;
                     return;
                 }
                 gl.disable(glow::SCISSOR_TEST);
                 gl.disable(glow::BLEND);
                 gl.disable(glow::DEPTH_TEST);
                 gl.disable(glow::CULL_FACE);
-                let refresh = backdrop
+                let size_changed = backdrop
                     .resources
                     .as_ref()
                     .is_none_or(|resources| resources.screen != info.screen_size_px);
-                if refresh && !backdrop.unavailable {
+                let needs_capture = size_changed || backdrop.revision != revision;
+                if size_changed && !backdrop.unavailable {
                     backdrop.resources = None;
                     match Resources::create(gl.clone(), info.screen_size_px) {
                         Ok(resources) => backdrop.resources = Some(resources),
@@ -226,6 +296,9 @@ pub fn paint(ctx: &egui::Context, painter: &egui::Painter, active: bool) {
                             tracing::debug!("Dialog blur unavailable: {error}");
                         }
                     }
+                }
+                if needs_capture {
+                    backdrop.revision = revision;
                     if let Some(resources) = &backdrop.resources {
                         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, painter.intermediate_fbo());
                         gl.bind_framebuffer(
@@ -246,9 +319,9 @@ pub fn paint(ctx: &egui::Context, painter: &egui::Painter, active: bool) {
                         );
                         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(resources.framebuffers[1]));
                         gl.viewport(0, 0, resources.size[0], resources.size[1]);
-                        resources.draw(0, [1.0 / resources.size[0] as f32, 0.0]);
+                        resources.draw(0, [1.0 / resources.size[0] as f32, 0.0], None);
                         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(resources.framebuffers[0]));
-                        resources.draw(1, [0.0, 1.0 / resources.size[1] as f32]);
+                        resources.draw(1, [0.0, 1.0 / resources.size[1] as f32], None);
                     }
                 }
                 gl.bind_framebuffer(glow::FRAMEBUFFER, painter.intermediate_fbo());
@@ -259,7 +332,20 @@ pub fn paint(ctx: &egui::Context, painter: &egui::Painter, active: bool) {
                     info.screen_size_px[1] as i32,
                 );
                 if let Some(resources) = &backdrop.resources {
-                    resources.draw(0, [0.0, 0.0]);
+                    let cutout_px = cutout.map(|hole| {
+                        let ppp = info.pixels_per_point.max(0.5);
+                        let sw = info.screen_size_px[0] as f32;
+                        let sh = info.screen_size_px[1] as f32;
+                        let x0 = (hole.min.x * ppp).clamp(0.0, sw);
+                        let x1 = (hole.max.x * ppp).clamp(0.0, sw);
+                        let y0 = (sh - hole.max.y * ppp).clamp(0.0, sh);
+                        let y1 = (sh - hole.min.y * ppp).clamp(0.0, sh);
+                        let center = [(x0 + x1) * 0.5, (y0 + y1) * 0.5];
+                        let half = [((x1 - x0) * 0.5).max(0.0), ((y1 - y0) * 0.5).max(0.0)];
+                        let radius = (corner_radius * ppp).min(half[0].min(half[1]));
+                        (center, half, radius)
+                    });
+                    resources.draw(0, [0.0, 0.0], cutout_px);
                 }
             }
         })),

@@ -114,6 +114,8 @@ pub struct Library {
     pub extract: Option<LibraryExtract>,
     #[serde(default)]
     pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -292,6 +294,7 @@ mod tests {
             natives: None,
             extract: None,
             url: None,
+            local: false,
         }
     }
 

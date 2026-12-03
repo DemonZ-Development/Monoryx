@@ -153,6 +153,7 @@ impl ModLoader for ForgeLoader {
                 natives: None,
                 extract: None,
                 url: Some(MAVEN_BASE.to_string()),
+                local: false,
             });
         }
         merged.libraries.extend(extra_libs);

@@ -7,12 +7,22 @@ pub enum NextStep {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FixAction {
+    SearchMod(String),
+    IncreaseMemoryMb(u64),
+    UseAutomaticJava,
+    RepairInstance,
+    DisableEcoMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Advice {
     pub title: String,
     pub explanation: String,
     pub steps: Vec<String>,
     pub evidence: Vec<String>,
     pub next: NextStep,
+    pub actions: Vec<FixAction>,
 }
 
 pub fn explain(log: &str, _exit_code: i32) -> Advice {
@@ -66,6 +76,7 @@ pub fn explain(log: &str, _exit_code: i32) -> Advice {
         if result.evidence.len() == 1 {
             result.explanation = result.evidence[0].clone();
         }
+        result.actions = extract_missing_mod_actions(&dependency);
         return result;
     }
     let (title, explanation, next, steps): (&str, &str, NextStep, &[&str]) = if lower
@@ -144,6 +155,20 @@ pub fn explain(log: &str, _exit_code: i32) -> Advice {
          &["Check the last error in the log below.", "If this started after a change, test that change first. You can copy the report when asking for help."])
     };
     let mut result = advice(title, explanation, next, steps);
+    if lower.contains("outofmemoryerror") {
+        let suggested = crate::utils::system::total_memory_mb()
+            .saturating_div(2)
+            .clamp(3072, 6144);
+        result.actions.push(FixAction::IncreaseMemoryMb(suggested));
+        result.actions.push(FixAction::DisableEcoMode);
+    } else if lower.contains("unsupportedclassversionerror") {
+        result.actions.push(FixAction::UseAutomaticJava);
+    } else if lower.contains("could not find or load main class")
+        || lower.contains("unsatisfiedlinkerror")
+        || lower.contains("java.lang.module.resolutionexception")
+    {
+        result.actions.push(FixAction::RepairInstance);
+    }
     result.evidence = lines
         .into_iter()
         .filter(|line| {
@@ -158,6 +183,41 @@ pub fn explain(log: &str, _exit_code: i32) -> Advice {
     result
 }
 
+fn extract_missing_mod_actions(lines: &[String]) -> Vec<FixAction> {
+    let mut mods = Vec::new();
+    let mut push_mod = |raw: &str| {
+        let clean = friendly_mod(raw.trim());
+        if clean.is_empty()
+            || clean.eq_ignore_ascii_case("minecraft")
+            || clean.eq_ignore_ascii_case("java")
+            || clean.eq_ignore_ascii_case("fabric loader")
+            || clean.eq_ignore_ascii_case("fabricloader")
+        {
+            return;
+        }
+        let action = FixAction::SearchMod(clean.to_string());
+        if !mods.contains(&action) && mods.len() < 3 {
+            mods.push(action);
+        }
+    };
+
+    for line in lines {
+        if let Some(rest) = line.split("HARD_DEP_NO_CANDIDATE ").nth(1) {
+            if let Some((_, required)) = rest.split_once("{depends ") {
+                if let Some((name, _)) = required.split_once(" @ ") {
+                    push_mod(name);
+                }
+            }
+        }
+        if let Some((_, after)) = line.split_once("of mod '") {
+            if let Some((quoted, _)) = after.split_once('\'') {
+                push_mod(quoted);
+            }
+        }
+    }
+    mods
+}
+
 fn advice(title: &str, explanation: &str, next: NextStep, steps: &[&str]) -> Advice {
     Advice {
         title: title.into(),
@@ -165,6 +225,7 @@ fn advice(title: &str, explanation: &str, next: NextStep, steps: &[&str]) -> Adv
         steps: steps.iter().map(|s| (*s).into()).collect(),
         evidence: Vec::new(),
         next,
+        actions: Vec::new(),
     }
 }
 
@@ -172,6 +233,9 @@ fn friendly_mod(name: &str) -> &str {
     match name {
         "fabric-api" => "Fabric API",
         "fabricloader" => "Fabric Loader",
+        "cloth-config" | "cloth-config2" => "Cloth Config",
+        "architectury" => "Architectury API",
+        "geckolib" | "geckolib3" => "GeckoLib",
         "minecraft" => "Minecraft",
         _ => name,
     }
@@ -241,5 +305,18 @@ mod tests {
             explain("java.lang.UnsupportedClassVersionError", 1).next,
             NextStep::Settings
         );
+        assert!(explain("java.lang.UnsupportedClassVersionError", 1)
+            .actions
+            .contains(&FixAction::UseAutomaticJava));
+        assert!(explain("java.lang.OutOfMemoryError: Java heap space", 1)
+            .actions
+            .iter()
+            .any(|a| matches!(a, FixAction::IncreaseMemoryMb(_))));
+        assert!(explain(
+            "Mod 'Example' (example) 1 requires version 2 of mod 'Fabric API' (fabric-api), which is missing!",
+            1
+        )
+        .actions
+        .contains(&FixAction::SearchMod("Fabric API".into())));
     }
 }

@@ -1,12 +1,13 @@
 use crate::app::events::Page;
 use crate::app::state::AppState;
-use crate::ui::theme::{metrics, type_scale, Palette, ACCENT, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{metrics, type_scale, Palette};
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
 pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
     egui::SidePanel::left("sidebar")
         .exact_width(crate::ui::theme::sidebar_width(ctx))
         .resizable(false)
+        .show_separator_line(false)
         .frame(
             egui::Frame::new()
                 .fill(theme.elevated)
@@ -30,12 +31,17 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                 ui.add_space(2.0);
             }
             ui.horizontal(|ui| {
-                ui.label(RichText::new("MONORYX").size(20.0).strong().color(TEXT));
+                ui.label(
+                    RichText::new("MONORYX")
+                        .size(20.0)
+                        .strong()
+                        .color(theme.text),
+                );
             });
             ui.label(
                 RichText::new("Play. Modify. Nothing else.")
                     .size(11.0)
-                    .color(MUTED),
+                    .color(theme.muted),
             );
 
             ui.add_space(24.0);
@@ -44,7 +50,12 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                 .max_height((ui.available_height() - 192.0).max(80.0))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(RichText::new("WORKSPACE").size(10.0).strong().color(MUTED));
+                    ui.label(
+                        RichText::new("WORKSPACE")
+                            .size(10.0)
+                            .strong()
+                            .color(theme.muted),
+                    );
                     ui.add_space(4.0);
 
                     for page in Page::all()
@@ -113,7 +124,7 @@ fn sidebar_item(
     let text_color = if selected {
         p.accent_text
     } else {
-        TEXT2.lerp_to_gamma(TEXT, fade)
+        p.text2.lerp_to_gamma(p.text, fade)
     };
 
     ui.painter().text(
@@ -142,7 +153,7 @@ fn sidebar_item(
             egui::Align2::RIGHT_CENTER,
             "\u{2022}",
             egui::FontId::proportional(14.0),
-            ACCENT,
+            p.accent,
         );
     }
 
@@ -168,7 +179,11 @@ fn status_card(state: &mut AppState, ui: &mut egui::Ui, theme: crate::ui::theme:
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(&text).size(type_scale::CAPTION).color(TEXT));
+            ui.label(
+                RichText::new(&text)
+                    .size(type_scale::CAPTION)
+                    .color(theme.text),
+            );
             crate::ui::components::progress_row(
                 ui,
                 frac,
@@ -242,7 +257,7 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                             egui::Align2::LEFT_CENTER,
                             crate::ui::components::elide(acc.username.as_str(), 11),
                             egui::FontId::new(type_scale::LABEL, egui::FontFamily::Proportional),
-                            TEXT,
+                            theme.text,
                         );
                         let (badge, _) = ui.allocate_exact_size(
                             egui::vec2(badge_width, 22.0),
@@ -253,11 +268,7 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                             egui::Align2::RIGHT_CENTER,
                             format!("{} ⏷", acc.kind_label()),
                             egui::FontId::proportional(type_scale::MICRO),
-                            if acc.offline {
-                                MUTED
-                            } else {
-                                Color32::from_rgb(100, 200, 255)
-                            },
+                            if acc.offline { theme.muted } else { theme.info },
                         );
                     });
                 });
@@ -293,23 +304,28 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
         ui.add_space(6.0);
 
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!("v{version}"))
-                    .size(type_scale::MICRO)
-                    .color(MUTED),
+            let ver_resp = ui.add(
+                egui::Button::new(
+                    RichText::new(format!("v{version}"))
+                        .size(type_scale::MICRO)
+                        .color(theme.muted),
+                )
+                .frame(false),
             );
-            let (theme_icon, theme_label) = match state.config.theme {
-                crate::config::ThemeKind::Monochrome => ("◐", "Mono"),
-                crate::config::ThemeKind::Gloss => ("✨", "Gloss"),
-                crate::config::ThemeKind::Aurora => ("🌌", "Aurora"),
-                crate::config::ThemeKind::Halloween => ("🎃", "Spooky"),
-                crate::config::ThemeKind::SoftPink => ("🌸", "Pink"),
-                crate::config::ThemeKind::SoftBrown => ("🍂", "Brown"),
-            };
+            if ver_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if ver_resp
+                .on_hover_text("Click to read What's New & release notes")
+                .clicked()
+            {
+                crate::ui::changelog::open_whats_new(state);
+            }
+            let (theme_icon, theme_label) = state.config.theme.short_badge();
             let icon_color = if state.config.theme == crate::config::ThemeKind::Halloween {
                 Color32::from_rgb(255, 125, 20)
             } else {
-                TEXT2
+                theme.text2
             };
             let theme_btn_size = egui::vec2(66.0, 20.0);
             let (theme_rect, theme_click) =
@@ -327,7 +343,7 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                 format!("{theme_icon} {theme_label}"),
                 egui::FontId::proportional(type_scale::MICRO),
                 if theme_hovered {
-                    Color32::WHITE
+                    theme.text
                 } else {
                     icon_color
                 },
@@ -350,10 +366,10 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                         "Update",
                         crate::ui::components::Tone::Ghost,
                     )
-                    .on_hover_text("A newer MONORYX is available.")
+                    .on_hover_text("A newer MONORYX is available. Click to read changelog.")
                     .clicked()
                 {
-                    state.set_page(Page::Settings);
+                    crate::ui::changelog::open_available_update(state);
                 }
                 let search_btn_size = egui::vec2(54.0, 20.0);
                 let (search_rect, search_click) =
@@ -372,7 +388,7 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                     Stroke::new(
                         1.0_f32,
                         if search_hovered {
-                            theme.border.lerp_to_gamma(TEXT, 0.25)
+                            theme.border.lerp_to_gamma(theme.text, 0.25)
                         } else {
                             theme.border
                         },
@@ -388,9 +404,9 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                     "Ctrl+K",
                     egui::FontId::proportional(type_scale::MICRO),
                     if search_hovered {
-                        Color32::WHITE
+                        theme.text
                     } else {
-                        TEXT2
+                        theme.text2
                     },
                 );
                 crate::ui::components::focus_ring(ui, &search_click, "Command palette");

@@ -251,6 +251,14 @@ fn collect_files(root: &Path) -> Result<Vec<(PathBuf, PathBuf, u64)>> {
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
+            let file_name = entry.file_name();
+            let name_str = file_name.to_string_lossy();
+            if name_str.eq_ignore_ascii_case("session.lock")
+                || name_str.starts_with(".monoryx-")
+                || name_str == "__MACOSX"
+            {
+                continue;
+            }
             let ty = entry.file_type()?;
             if ty.is_symlink() {
                 return Err(MonoryxError::Archive(
@@ -482,24 +490,131 @@ pub fn restore_as_copy(manager: &InstanceManager, id: &str, backup: &str) -> Res
     result
 }
 
-pub fn import_world(manager: &InstanceManager, id: &str, source: &Path) -> Result<String> {
-    if !source.join("level.dat").is_file() {
+fn is_world_dir(dir: &Path) -> bool {
+    dir.join("level.dat").is_file() || dir.join("level.dat_old").is_file()
+}
+
+fn find_world_dirs(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if out.len() >= 64 || depth > 4 {
+        return;
+    }
+    if is_world_dir(root) {
+        out.push(root.to_path_buf());
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut subdirs: Vec<PathBuf> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s == "__MACOSX" || s.starts_with(".monoryx-") {
+                return None;
+            }
+            let ty = entry.file_type().ok()?;
+            if ty.is_dir() && !ty.is_symlink() {
+                Some(entry.path())
+            } else {
+                None
+            }
+        })
+        .collect();
+    subdirs.sort();
+    for subdir in subdirs {
+        find_world_dirs(&subdir, depth + 1, out);
+        if out.len() >= 64 {
+            break;
+        }
+    }
+}
+
+#[must_use]
+pub fn has_world_in_dir(path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    let mut found = Vec::new();
+    find_world_dirs(path, 0, &mut found);
+    !found.is_empty()
+}
+
+fn sanitize_world_stem(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|ch| {
+            if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || ch.is_control()
+            {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.').trim();
+    let collapsed = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() || collapsed == "." || collapsed == ".." {
+        "Imported World".to_string()
+    } else {
+        collapsed
+    }
+}
+
+fn read_level_name_hint(world_dir: &Path) -> Option<String> {
+    let dat = if world_dir.join("level.dat").is_file() {
+        world_dir.join("level.dat")
+    } else {
+        world_dir.join("level.dat_old")
+    };
+    let root = crate::minecraft::nbt::read_file(&dat, true)?;
+    let name = root
+        .get("Data")?
+        .get("LevelName")?
+        .text()?
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+fn ensure_level_dat(dir: &Path) -> Result<()> {
+    if !dir.join("level.dat").is_file() && dir.join("level.dat_old").is_file() {
+        std::fs::copy(dir.join("level.dat_old"), dir.join("level.dat"))?;
+    }
+    if !dir.join("level.dat").is_file() {
         return Err(MonoryxError::Archive(
-            "Choose a world folder containing level.dat".to_string(),
+            "World is missing level.dat".to_string(),
         ));
     }
-    let stem = source
+    Ok(())
+}
+
+fn import_single_world_dir(
+    saves: &Path,
+    world_dir: &Path,
+    fallback_stem: Option<&str>,
+    budget: &mut (usize, u64),
+) -> Result<String> {
+    let raw_stem = world_dir
         .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.eq_ignore_ascii_case("world"))
+        .map(str::to_string)
+        .or_else(|| fallback_stem.map(str::to_string))
+        .or_else(|| read_level_name_hint(world_dir))
+        .unwrap_or_else(|| "Imported World".to_string());
+    let stem = sanitize_world_stem(&raw_stem);
     crate::utils::fs::safe_file_name(&stem)?;
-    let saves = instance_game(manager, id)?.join("saves");
-    std::fs::create_dir_all(&saves)?;
+
     let temp = saves.join(format!(".monoryx-import-{}", uuid::Uuid::new_v4()));
     let result = (|| -> Result<String> {
-        copy_limited(source, &temp, &mut (0, 0))?;
-        let dest = unique_destination(&saves, &stem);
+        copy_limited(world_dir, &temp, budget)?;
+        ensure_level_dat(&temp)?;
+        let dest = unique_destination(saves, &stem);
         std::fs::rename(&temp, &dest)?;
         Ok(dest
             .file_name()
@@ -508,9 +623,277 @@ pub fn import_world(manager: &InstanceManager, id: &str, source: &Path) -> Resul
             .to_string())
     })();
     if result.is_err() {
-        let _ = crate::utils::fs::remove_dir_inside_root(&saves, &temp);
+        let _ = crate::utils::fs::remove_dir_inside_root(saves, &temp);
     }
     result
+}
+
+fn is_ignored_zip_entry(path: &Path) -> bool {
+    path.components().any(|comp| {
+        let name = comp.as_os_str().to_string_lossy();
+        name == "__MACOSX" || name.starts_with("._")
+    }) || path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("session.lock"))
+}
+
+fn import_worlds_from_zip(saves: &Path, zip_path: &Path) -> Result<Vec<String>> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(zip_path)?)
+        .map_err(|error| MonoryxError::Archive(error.to_string()))?;
+    if archive.len() > MAX_FILES + 64 {
+        return Err(MonoryxError::Archive(
+            "Archive contains too many files".to_string(),
+        ));
+    }
+
+    let manifest_world_name = archive.by_name("monoryx-world.json").ok().and_then(|m| {
+        let mut json = String::new();
+        m.take(4096).read_to_string(&mut json).ok()?;
+        let parsed: BackupManifest = serde_json::from_str(&json).ok()?;
+        (parsed.format_version == 1 && !parsed.world_name.trim().is_empty())
+            .then_some(parsed.world_name)
+    });
+
+    let mut primary_prefixes: Vec<PathBuf> = Vec::new();
+    let mut fallback_prefixes: Vec<PathBuf> = Vec::new();
+
+    for index in 0..archive.len() {
+        let member = archive
+            .by_index(index)
+            .map_err(|error| MonoryxError::Archive(error.to_string()))?;
+        if member.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = member.enclosed_name() else {
+            return Err(MonoryxError::Archive(
+                "Unsafe path in world archive".to_string(),
+            ));
+        };
+        if is_ignored_zip_entry(&enclosed) {
+            continue;
+        }
+        let Some(file_name) = enclosed.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let parent = enclosed
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .to_path_buf();
+        if file_name.eq_ignore_ascii_case("level.dat") {
+            if !primary_prefixes.contains(&parent) {
+                primary_prefixes.push(parent);
+            }
+        } else if file_name.eq_ignore_ascii_case("level.dat_old")
+            && !fallback_prefixes.contains(&parent)
+        {
+            fallback_prefixes.push(parent);
+        }
+    }
+
+    let mut prefixes = if primary_prefixes.is_empty() {
+        fallback_prefixes
+    } else {
+        primary_prefixes
+    };
+    if prefixes.is_empty() {
+        return Err(MonoryxError::Archive(
+            "No Minecraft world (level.dat) was found inside the selected archive".to_string(),
+        ));
+    }
+    prefixes.sort_by_key(|p| (p.components().count(), p.clone()));
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for prefix in prefixes {
+        let nested_in_existing = roots
+            .iter()
+            .any(|existing| !existing.as_os_str().is_empty() && prefix.starts_with(existing));
+        if !nested_in_existing {
+            roots.push(prefix);
+        }
+    }
+
+    let zip_stem = zip_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Imported World");
+
+    let mut imported = Vec::new();
+    let mut total_bytes = 0u64;
+    let mut total_files = 0usize;
+
+    for prefix in roots {
+        let temp = saves.join(format!(".monoryx-import-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp)?;
+        let extract_result = (|| -> Result<String> {
+            for index in 0..archive.len() {
+                let mut member = archive
+                    .by_index(index)
+                    .map_err(|error| MonoryxError::Archive(error.to_string()))?;
+                if member
+                    .unix_mode()
+                    .is_some_and(|mode| mode & 0o170000 == 0o120000)
+                {
+                    return Err(MonoryxError::Archive(
+                        "Linked files are not allowed in world archives".to_string(),
+                    ));
+                }
+                let enclosed = member.enclosed_name().ok_or_else(|| {
+                    MonoryxError::Archive("Unsafe path in world archive".to_string())
+                })?;
+                if is_ignored_zip_entry(&enclosed) {
+                    continue;
+                }
+                let relative = if prefix.as_os_str().is_empty() {
+                    if enclosed == Path::new("monoryx-world.json") {
+                        continue;
+                    }
+                    enclosed.as_path()
+                } else {
+                    let Ok(stripped) = enclosed.strip_prefix(&prefix) else {
+                        continue;
+                    };
+                    stripped
+                };
+                if relative.as_os_str().is_empty() {
+                    continue;
+                }
+                if relative
+                    .components()
+                    .any(|part| !matches!(part, Component::Normal(_)))
+                {
+                    return Err(MonoryxError::Archive(
+                        "Unsafe path in world archive".to_string(),
+                    ));
+                }
+                if member.is_dir() {
+                    std::fs::create_dir_all(temp.join(relative))?;
+                } else {
+                    total_files = total_files.saturating_add(1);
+                    total_bytes = total_bytes
+                        .checked_add(member.size())
+                        .ok_or_else(|| MonoryxError::Archive("Archive is too large".to_string()))?;
+                    if total_files > MAX_FILES || total_bytes > MAX_BYTES {
+                        return Err(MonoryxError::Archive(
+                            "Archive exceeds the world import limit".to_string(),
+                        ));
+                    }
+                    let target = temp.join(relative);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    let mut out = std::fs::File::create(target)?;
+                    let copied = std::io::copy(&mut member, &mut out)?;
+                    if copied != member.size() {
+                        return Err(MonoryxError::Archive(
+                            "Incomplete file in world archive".to_string(),
+                        ));
+                    }
+                }
+            }
+            ensure_level_dat(&temp)?;
+            let raw_name = if prefix == Path::new("world") {
+                manifest_world_name
+                    .clone()
+                    .or_else(|| read_level_name_hint(&temp))
+                    .unwrap_or_else(|| zip_stem.to_string())
+            } else if let Some(folder_name) = prefix.file_name().and_then(|n| n.to_str()) {
+                folder_name.to_string()
+            } else {
+                read_level_name_hint(&temp).unwrap_or_else(|| zip_stem.to_string())
+            };
+            let stem = sanitize_world_stem(&raw_name);
+            crate::utils::fs::safe_file_name(&stem)?;
+            let dest = unique_destination(saves, &stem);
+            std::fs::rename(&temp, &dest)?;
+            Ok(dest
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string())
+        })();
+        match extract_result {
+            Ok(name) => imported.push(name),
+            Err(err) => {
+                let _ = crate::utils::fs::remove_dir_inside_root(saves, &temp);
+                return Err(err);
+            }
+        }
+    }
+
+    Ok(imported)
+}
+
+pub fn import_world(manager: &InstanceManager, id: &str, source: &Path) -> Result<String> {
+    let saves = instance_game(manager, id)?.join("saves");
+    std::fs::create_dir_all(&saves)?;
+
+    let imported = if source.is_file() {
+        let ext = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext == "zip" {
+            import_worlds_from_zip(&saves, source)?
+        } else if source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| {
+                n.eq_ignore_ascii_case("level.dat") || n.eq_ignore_ascii_case("level.dat_old")
+            })
+        {
+            let parent = source.parent().ok_or_else(|| {
+                MonoryxError::Archive(
+                    "Choose a world folder or .zip archive containing level.dat".to_string(),
+                )
+            })?;
+            let mut budget = (0, 0);
+            vec![import_single_world_dir(&saves, parent, None, &mut budget)?]
+        } else {
+            return Err(MonoryxError::Archive(
+                "Choose a world folder or a .zip archive containing level.dat".to_string(),
+            ));
+        }
+    } else if source.is_dir() {
+        let mut world_dirs = Vec::new();
+        find_world_dirs(source, 0, &mut world_dirs);
+        if world_dirs.is_empty() {
+            return Err(MonoryxError::Archive(
+                "No Minecraft world (level.dat) was found inside the selected folder".to_string(),
+            ));
+        }
+        let outer_stem = source.file_name().and_then(|n| n.to_str());
+        let mut budget = (0, 0);
+        let mut names = Vec::with_capacity(world_dirs.len());
+        for dir in world_dirs {
+            let fallback = if dir != source { outer_stem } else { None };
+            names.push(import_single_world_dir(
+                &saves,
+                &dir,
+                fallback,
+                &mut budget,
+            )?);
+        }
+        names
+    } else {
+        return Err(MonoryxError::Archive(
+            "Selected world path does not exist".to_string(),
+        ));
+    };
+
+    if imported.len() == 1 {
+        Ok(imported.into_iter().next().unwrap_or_default())
+    } else {
+        Ok(format!(
+            "{} worlds ({})",
+            imported.len(),
+            imported
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    }
 }
 
 pub fn import_game_folder(
@@ -904,5 +1287,85 @@ mod tests {
             .join("Old World")
             .join("level.dat")
             .is_file());
+    }
+
+    #[test]
+    fn import_world_handles_nested_folders_multi_world_and_session_lock() {
+        let (dir, manager, config) = setup();
+
+        let nested_outer = dir.path().join("ExtractedMap");
+        let nested_inner = nested_outer.join("Skyblock 1.21");
+        std::fs::create_dir_all(nested_inner.join("region")).unwrap();
+        std::fs::write(nested_inner.join("level.dat"), b"sky-level").unwrap();
+        std::fs::write(nested_inner.join("session.lock"), b"locked").unwrap();
+        std::fs::write(nested_inner.join("region").join("r.0.0.mca"), b"chunk").unwrap();
+
+        let imported = import_world(&manager, &config.id, &nested_outer).unwrap();
+        assert_eq!(imported, "Skyblock 1.21");
+        let dest = manager.game_dir(&config.id).join("saves").join(&imported);
+        assert!(dest.join("level.dat").is_file());
+        assert!(!dest.join("session.lock").exists());
+
+        let multi = dir.path().join("OldSaves");
+        for name in ["Alpha", "Beta"] {
+            std::fs::create_dir_all(multi.join(name)).unwrap();
+            std::fs::write(multi.join(name).join("level.dat_old"), b"backup-level").unwrap();
+        }
+        let multi_res = import_world(&manager, &config.id, &multi).unwrap();
+        assert!(multi_res.contains("2 worlds"));
+        assert!(manager
+            .game_dir(&config.id)
+            .join("saves")
+            .join("Alpha")
+            .join("level.dat")
+            .is_file());
+        assert!(manager
+            .game_dir(&config.id)
+            .join("saves")
+            .join("Beta")
+            .join("level.dat")
+            .is_file());
+    }
+
+    #[test]
+    fn import_world_handles_zip_archives_and_rejects_traversal() {
+        let (dir, manager, config) = setup();
+
+        let zip_path = dir.path().join("AdventureMap.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("__MACOSX/Adventure/._level.dat", opts)
+                .unwrap();
+            zip.write_all(b"junk").unwrap();
+            zip.start_file("Wrapper/Adventure/level.dat", opts).unwrap();
+            zip.write_all(b"adv-level").unwrap();
+            zip.start_file("Wrapper/Adventure/session.lock", opts)
+                .unwrap();
+            zip.write_all(b"lock").unwrap();
+            zip.start_file("Wrapper/Adventure/region/r.0.0.mca", opts)
+                .unwrap();
+            zip.write_all(b"mca-bytes").unwrap();
+            zip.finish().unwrap();
+        }
+
+        let imported = import_world(&manager, &config.id, &zip_path).unwrap();
+        assert_eq!(imported, "Adventure");
+        let dest = manager.game_dir(&config.id).join("saves").join(&imported);
+        assert_eq!(std::fs::read(dest.join("level.dat")).unwrap(), b"adv-level");
+        assert!(!dest.join("session.lock").exists());
+        assert!(dest.join("region").join("r.0.0.mca").is_file());
+
+        let bad_zip = dir.path().join("BadMap.zip");
+        {
+            let file = std::fs::File::create(&bad_zip).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("../evil/level.dat", opts).unwrap();
+            zip.write_all(b"bad").unwrap();
+            zip.finish().unwrap();
+        }
+        assert!(import_world(&manager, &config.id, &bad_zip).is_err());
     }
 }

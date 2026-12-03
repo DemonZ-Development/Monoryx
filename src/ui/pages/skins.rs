@@ -11,7 +11,7 @@ use crate::ui::skins::{
     load_skin, remove_offline_skin, save_offline_preset, save_offline_skin, upload_offline_skin,
     upload_skin, viewer::SkinViewer, Cape, LoadedSkin,
 };
-use crate::ui::theme::{metrics, palette, type_scale, DANGER, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{metrics, palette, type_scale};
 use egui::{Color32, CornerRadius, RichText, Stroke, TextureHandle, TextureOptions};
 use std::future::Future;
 use std::sync::{mpsc, Arc, Mutex};
@@ -36,6 +36,7 @@ struct SkinsPage {
     account_username: String,
     account_offline: bool,
     has_custom_skin: bool,
+    detected_slim: Option<bool>,
     active_preset: SkinPreset,
     viewer: SkinViewer,
     skin: Option<TextureHandle>,
@@ -56,7 +57,7 @@ struct SkinsPage {
 
 enum Message {
     Loaded(LoadedSkin),
-    LocalSkin(egui::ColorImage, bool),
+    LocalSkin(egui::ColorImage, bool, bool),
     DefaultSkin(egui::ColorImage, bool, SkinPreset),
     UploadedSkinUrl(String),
     Capes(Vec<Cape>),
@@ -75,6 +76,7 @@ impl Default for SkinsPage {
             account_username: String::new(),
             account_offline: false,
             has_custom_skin: false,
+            detected_slim: None,
             active_preset: SkinPreset::None,
             viewer: SkinViewer::default(),
             skin: None,
@@ -153,6 +155,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
         let options = TextureOptions::NEAREST;
         page.skin = Some(ctx.load_texture("skins-skin", default_img, options));
         page.viewer.slim = slim;
+        page.detected_slim = Some(slim);
         page.active_preset = if slim {
             SkinPreset::Alex
         } else {
@@ -212,6 +215,7 @@ fn preview_card(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let p = palette(ctx);
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -219,12 +223,12 @@ fn preview_card(
                     RichText::new("Character preview")
                         .size(15.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 ui.label(
                     RichText::new("Drag to rotate · scroll to zoom")
                         .size(type_scale::CAPTION)
-                        .color(TEXT2),
+                        .color(p.text2),
                 );
             });
 
@@ -245,11 +249,11 @@ fn preview_card(
 
         ui.add_space(10.0);
 
-        let p = palette(ctx);
         let (rect, response) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), PREVIEW_HEIGHT),
             egui::Sense::drag(),
         );
+        crate::ui::tour::register_anchor(ui.ctx(), crate::ui::tour::TourAnchor::SkinsStage, rect);
 
         paint_stage(ui, rect, page.viewer.zoom);
 
@@ -276,7 +280,7 @@ fn preview_card(
             egui::Align2::LEFT_BOTTOM,
             model,
             egui::FontId::proportional(type_scale::MICRO),
-            MUTED,
+            p.muted,
         );
 
         ui.add_space(10.0);
@@ -292,9 +296,9 @@ fn preview_card(
             } else {
                 let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                 let dot_color = if page.status_error {
-                    DANGER
+                    p.danger
                 } else if page.status.is_empty() {
-                    MUTED
+                    p.muted
                 } else {
                     p.accent
                 };
@@ -307,7 +311,7 @@ fn preview_card(
                 ui.label(
                     RichText::new(label)
                         .size(type_scale::CAPTION)
-                        .color(if page.status_error { DANGER } else { TEXT2 }),
+                        .color(if page.status_error { p.danger } else { p.text2 }),
                 );
             }
 
@@ -481,6 +485,7 @@ fn appearance_card(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let p = palette(ctx);
     card_frame(ui, |ui| {
         identity_block(&mut *page, &mut *state, ctx, ui);
         divider(ui);
@@ -488,6 +493,17 @@ fn appearance_card(
         section_label(ui, "MODEL");
         ui.add_space(8.0);
         model_picker(ui, &mut page.viewer.slim);
+        if let Some(detected) = page.detected_slim {
+            if detected != page.viewer.slim {
+                ui.add_space(4.0);
+                let hint = if detected {
+                    "This PNG uses Slim (3 px) arms — switch to Slim to avoid arm UV gaps."
+                } else {
+                    "This PNG uses Classic (4 px) arms — switch to Classic for full arm UVs."
+                };
+                ui.label(RichText::new(hint).size(type_scale::MICRO).color(p.warning));
+            }
+        }
 
         ui.add_space(14.0);
         section_label(ui, "LAYERS");
@@ -522,7 +538,7 @@ fn appearance_card(
             ui.label(
                 RichText::new("Capes and elytra need a Microsoft profile.")
                     .size(type_scale::MICRO)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         }
 
@@ -541,7 +557,7 @@ fn appearance_card(
                 ui.label(
                     RichText::new("Set as my skin")
                         .size(type_scale::MICRO)
-                        .color(MUTED),
+                        .color(p.muted),
                 );
                 if compact_secondary_button(ui, "Steve")
                     .on_hover_text("Replace your skin file with the default Steve skin.")
@@ -560,7 +576,7 @@ fn appearance_card(
             ui.label(
                 RichText::new("Presets are preview-only here. Use the official skin upload below.")
                     .size(type_scale::MICRO)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         }
 
@@ -572,7 +588,7 @@ fn appearance_card(
             ui.label(
                 RichText::new("Official skin and cape controls are available below.")
                     .size(type_scale::CAPTION)
-                    .color(TEXT2),
+                    .color(p.text2),
             );
         }
     });
@@ -584,6 +600,7 @@ fn identity_block(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let p = palette(ctx);
     ui.horizontal(|ui| {
         let (avatar, _) = ui.allocate_exact_size(egui::vec2(46.0, 46.0), egui::Sense::hover());
         if page.is_offline {
@@ -611,7 +628,7 @@ fn identity_block(
                     RichText::new(&page.active_username)
                         .size(17.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 )
                 .truncate(),
             );
@@ -632,7 +649,7 @@ fn identity_block(
                         "Classic model"
                     })
                     .size(type_scale::MICRO)
-                    .color(MUTED),
+                    .color(p.muted),
                 );
             });
         });
@@ -673,11 +690,12 @@ fn divider(ui: &mut egui::Ui) {
 }
 
 fn section_label(ui: &mut egui::Ui, text: &str) {
+    let p = palette(ui.ctx());
     ui.label(
         RichText::new(text)
             .size(type_scale::MICRO)
             .strong()
-            .color(MUTED),
+            .color(p.muted),
     );
 }
 
@@ -692,7 +710,7 @@ fn profile_switch(ui: &mut egui::Ui, selected: usize) -> Option<usize> {
         for (index, label) in ["Offline", "Microsoft"].iter().enumerate() {
             let active = selected == index;
             let fill = if active { p.accent } else { p.elevated2 };
-            let text_color = if active { p.accent_text } else { TEXT2 };
+            let text_color = if active { p.accent_text } else { p.text2 };
             let stroke = if active {
                 Stroke::NONE
             } else {
@@ -758,7 +776,7 @@ fn model_tile(
     } else {
         Stroke::new(1.0_f32, p.border)
     };
-    let title_color = if selected { p.accent_text } else { TEXT };
+    let title_color = if selected { p.accent_text } else { p.text };
     let subtitle_color = if selected {
         Color32::from_rgba_unmultiplied(
             p.accent_text.r(),
@@ -767,7 +785,7 @@ fn model_tile(
             175,
         )
     } else {
-        MUTED
+        p.muted
     };
 
     ui.painter()
@@ -821,8 +839,16 @@ fn layer_toggle(
 
     let disabled_dim =
         |color: Color32| Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 120);
-    let title_color = if enabled { TEXT } else { disabled_dim(TEXT) };
-    let hint_color = if enabled { MUTED } else { disabled_dim(MUTED) };
+    let title_color = if enabled {
+        p.text
+    } else {
+        disabled_dim(p.text)
+    };
+    let hint_color = if enabled {
+        p.muted
+    } else {
+        disabled_dim(p.muted)
+    };
 
     ui.painter().text(
         rect.left_center() + egui::vec2(0.0, -7.0),
@@ -866,11 +892,11 @@ fn layer_toggle(
 
     let knob_x = egui::lerp((switch.left() + 10.0)..=(switch.right() - 10.0), t);
     let knob_color = if !enabled {
-        disabled_dim(TEXT2)
+        disabled_dim(p.text2)
     } else if t > 0.5 {
         p.accent_text
     } else {
-        TEXT2
+        p.text2
     };
     ui.painter()
         .circle_filled(egui::pos2(knob_x, switch.center().y), 6.5, knob_color);
@@ -976,14 +1002,14 @@ fn preset_tile(
         egui::Align2::CENTER_TOP,
         title,
         egui::FontId::proportional(type_scale::CAPTION),
-        if selected { p.accent } else { TEXT },
+        if selected { p.accent } else { p.text },
     );
     ui.painter().text(
         egui::pos2(rect.center().x, rect.top() + 62.0),
         egui::Align2::CENTER_TOP,
         subtitle,
         egui::FontId::proportional(type_scale::MICRO),
-        MUTED,
+        p.muted,
     );
 
     if selected {
@@ -1092,6 +1118,7 @@ fn preview_preset(page: &mut SkinsPage, ctx: &egui::Context, preset: SkinPreset)
     page.skin_url = None;
     page.cape_url = None;
     page.viewer.slim = slim;
+    page.detected_slim = Some(slim);
     page.active_preset = preset;
     page.has_custom_skin = false;
     page.status = format!("Previewing {label} preset.");
@@ -1120,7 +1147,7 @@ fn apply_preset(page: &mut SkinsPage, state: &mut AppState, ctx: &egui::Context,
         match save_offline_preset(&skins_dir, &username, slim) {
             Ok(image) => {
                 let _ = instances.sync_offline_skin_all(&skins_dir, &username);
-                Message::LocalSkin(image, true)
+                Message::LocalSkin(image, true, slim)
             }
             Err(error) => Message::Error(error),
         }
@@ -1162,9 +1189,9 @@ fn file_actions(
 
             page.spawn(state, ctx, "Importing custom skin…", async move {
                 match save_offline_skin(&skins_dir, &username, &path) {
-                    Ok(image) => {
+                    Ok((image, slim)) => {
                         let _ = instances.sync_offline_skin_all(&skins_dir, &username);
-                        Message::LocalSkin(image, true)
+                        Message::LocalSkin(image, true, slim)
                     }
                     Err(error) => Message::Error(error),
                 }
@@ -1200,6 +1227,7 @@ fn delivery_card(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let p = palette(ctx);
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -1207,14 +1235,14 @@ fn delivery_card(
                     RichText::new("Skin delivery")
                         .size(15.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 ui.label(
                     RichText::new(
                         "Keep the same look on plugin servers and in every modded instance.",
                     )
                     .size(type_scale::CAPTION)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1264,12 +1292,13 @@ fn skinsrestorer_column(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let p = palette(ctx);
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("SkinsRestorer")
                 .size(type_scale::BODY)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         badge(ui, "Server plugin");
     });
@@ -1278,7 +1307,7 @@ fn skinsrestorer_column(
             "Upload your skin once, then apply it with a direct URL command. Every player on a SkinsRestorer server can see it.",
         )
         .size(type_scale::MICRO)
-        .color(TEXT2),
+        .color(p.text2),
     );
 
     ui.add_space(10.0);
@@ -1289,7 +1318,7 @@ fn skinsrestorer_column(
                 RichText::new("HOSTED TEXTURE")
                     .size(type_scale::MICRO)
                     .strong()
-                    .color(MUTED),
+                    .color(p.muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if compact_secondary_button(ui, "Open ↗").clicked() {
@@ -1302,7 +1331,7 @@ fn skinsrestorer_column(
             RichText::new(elide(&url, 54))
                 .monospace()
                 .size(type_scale::MICRO)
-                .color(TEXT2),
+                .color(p.text2),
         ))
         .on_hover_text(&url);
 
@@ -1330,14 +1359,14 @@ fn skinsrestorer_column(
                 RichText::new("No hosted URL yet")
                     .size(type_scale::CAPTION)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             ui.label(
                 RichText::new(
                     "Upload once to get the direct texture URL used by the /skin url command.",
                 )
                 .size(type_scale::MICRO)
-                .color(MUTED),
+                .color(p.muted),
             );
             ui.add_space(7.0);
             if content_secondary_button(ui, "Upload now").clicked() {
@@ -1350,7 +1379,7 @@ fn skinsrestorer_column(
     egui::CollapsingHeader::new(
         RichText::new("Username lookup · Mojang profiles only")
             .size(type_scale::MICRO)
-            .color(TEXT2),
+            .color(p.text2),
     )
     .id_salt("skins-name-lookup")
     .default_open(false)
@@ -1361,7 +1390,7 @@ fn skinsrestorer_column(
                 "Only resolves if this exact name is registered on Mojang with a skin. For offline profiles, use the direct URL command above instead.",
             )
             .size(type_scale::MICRO)
-            .color(MUTED),
+            .color(p.muted),
         );
         ui.add_space(5.0);
         command_box(
@@ -1378,10 +1407,11 @@ fn skinsrestorer_column(
 }
 
 fn endpoint_section(page: &mut SkinsPage, state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     egui::CollapsingHeader::new(
         RichText::new("Advanced · custom upload endpoint")
             .size(type_scale::MICRO)
-            .color(TEXT2),
+            .color(p.text2),
     )
     .id_salt("skins-upload-endpoint")
     .default_open(false)
@@ -1423,21 +1453,21 @@ fn endpoint_section(page: &mut SkinsPage, state: &mut AppState, ui: &mut egui::U
         ui.label(
             RichText::new("Leave blank to use the built-in skin server.")
                 .size(type_scale::MICRO)
-                .color(MUTED),
+                .color(p.muted),
         );
     });
 }
 
 fn command_box(ui: &mut egui::Ui, state: &mut AppState, label: &str, command: &str, note: &str) {
+    let p = palette(ui.ctx());
     ui.label(
         RichText::new(label)
             .size(type_scale::MICRO)
             .strong()
-            .color(MUTED),
+            .color(p.muted),
     );
     ui.add_space(3.0);
 
-    let p = palette(ui.ctx());
     egui::Frame::new()
         .fill(p.elevated2)
         .stroke(Stroke::new(1.0_f32, p.border))
@@ -1480,14 +1510,14 @@ fn subtle_panel(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 fn code_path(ui: &mut egui::Ui, label: &str, path: &str) {
+    let p = palette(ui.ctx());
     ui.label(
         RichText::new(label)
             .size(type_scale::MICRO)
             .strong()
-            .color(MUTED),
+            .color(p.muted),
     );
     ui.add_space(3.0);
-    let p = palette(ui.ctx());
     egui::Frame::new()
         .fill(p.elevated2)
         .stroke(Stroke::new(1.0_f32, p.border))
@@ -1499,7 +1529,7 @@ fn code_path(ui: &mut egui::Ui, label: &str, path: &str) {
                     RichText::new(path)
                         .monospace()
                         .size(type_scale::MICRO)
-                        .color(TEXT2),
+                        .color(p.text2),
                 )
                 .truncate(),
             )
@@ -1508,19 +1538,20 @@ fn code_path(ui: &mut egui::Ui, label: &str, path: &str) {
 }
 
 fn mod_loader_column(page: &mut SkinsPage, state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("CustomSkinLoader")
                 .size(type_scale::BODY)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         badge(ui, "Mod loader");
     });
     ui.label(
         RichText::new("Copies your skin into every instance and writes the loader config.")
             .size(type_scale::MICRO)
-            .color(TEXT2),
+            .color(p.text2),
     );
 
     ui.add_space(10.0);
@@ -1574,7 +1605,7 @@ fn mod_loader_column(page: &mut SkinsPage, state: &mut AppState, ui: &mut egui::
                         elide(&missing_mods.join(", "), 52)
                     ))
                     .size(type_scale::MICRO)
-                    .color(MUTED),
+                    .color(p.muted),
                 )
                 .wrap(),
             )
@@ -1603,13 +1634,13 @@ fn mod_loader_column(page: &mut SkinsPage, state: &mut AppState, ui: &mut egui::
         ui.label(
             RichText::new("Create an instance first to sync skins.")
                 .size(type_scale::MICRO)
-                .color(MUTED),
+                .color(p.muted),
         );
     } else {
         ui.label(
             RichText::new("Runs automatically after importing a skin or applying a preset.")
                 .size(type_scale::MICRO)
-                .color(MUTED),
+                .color(p.muted),
         );
     }
 }
@@ -1620,6 +1651,7 @@ fn official_card(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let p = palette(ctx);
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -1627,12 +1659,12 @@ fn official_card(
                     RichText::new("Official skin & capes")
                         .size(15.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 ui.label(
                     RichText::new("Managed by your Microsoft account.")
                         .size(type_scale::CAPTION)
-                        .color(TEXT2),
+                        .color(p.text2),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1656,7 +1688,7 @@ fn official_card(
                         "Sign in with Microsoft in Accounts to manage your official skin and capes.",
                     )
                     .size(type_scale::CAPTION)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
                 ui.add_space(7.0);
                 if content_secondary_button(ui, "Go to Accounts").clicked() {
@@ -1695,12 +1727,13 @@ fn official_skin_column(
     ui: &mut egui::Ui,
     token: &str,
 ) {
+    let p = palette(ctx);
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Mojang skin")
                 .size(type_scale::BODY)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         badge(ui, if page.viewer.slim { "Slim" } else { "Classic" });
     });
@@ -1709,7 +1742,7 @@ fn official_skin_column(
             "Upload a 64×64 PNG to your Microsoft profile. The selected model is applied with it.",
         )
         .size(type_scale::MICRO)
-        .color(TEXT2),
+        .color(p.text2),
     );
 
     ui.add_space(10.0);
@@ -1750,7 +1783,7 @@ fn official_skin_column(
     ui.label(
         RichText::new("Official skin changes appear the next time the game loads your profile.")
             .size(type_scale::MICRO)
-            .color(MUTED),
+            .color(p.muted),
     );
 }
 
@@ -1761,12 +1794,13 @@ fn cape_column(
     ui: &mut egui::Ui,
     token: &str,
 ) {
+    let p = palette(ctx);
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Official capes")
                 .size(type_scale::BODY)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_enabled_ui(!page.loading, |ui| {
@@ -1786,7 +1820,7 @@ fn cape_column(
     ui.label(
         RichText::new("Load the capes owned by your Microsoft account, then apply one.")
             .size(type_scale::MICRO)
-            .color(TEXT2),
+            .color(p.text2),
     );
 
     ui.add_space(10.0);
@@ -1797,12 +1831,12 @@ fn cape_column(
                 RichText::new("No capes loaded yet")
                     .size(type_scale::CAPTION)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             ui.label(
                 RichText::new("Select “Load capes” to fetch the capes on your account.")
                     .size(type_scale::MICRO)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         });
         return;
@@ -1915,18 +1949,21 @@ impl SkinsPage {
                     self.skin_url = Some(loaded.skin_url);
                     self.cape_url = loaded.cape_url;
                     self.viewer.slim = loaded.slim;
+                    self.detected_slim = Some(loaded.slim);
                     self.has_custom_skin = false;
                     self.active_preset = SkinPreset::None;
                     self.status = "Skin loaded.".into();
                     self.status_error = false;
                 }
-                Message::LocalSkin(image, is_custom) => {
+                Message::LocalSkin(image, is_custom, slim) => {
                     let options = TextureOptions::NEAREST;
 
                     self.skin = Some(ctx.load_texture("skins-skin", image, options));
                     self.cape = None;
                     self.skin_url = None;
                     self.cape_url = None;
+                    self.viewer.slim = slim;
+                    self.detected_slim = Some(slim);
                     self.has_custom_skin = is_custom;
                     self.uploaded_skin_url = None;
                     self.active_preset = SkinPreset::None;
@@ -1945,6 +1982,7 @@ impl SkinsPage {
                     self.skin_url = None;
                     self.cape_url = None;
                     self.viewer.slim = slim;
+                    self.detected_slim = Some(slim);
                     self.has_custom_skin = false;
                     self.active_preset = preset;
                     self.status = "Default Minecraft skin loaded.".into();
@@ -2044,12 +2082,14 @@ impl SkinsPage {
         if self.is_offline && has_offline_skin(&skins_dir, &username) {
             let path = skins_dir.join(format!("{username}.png"));
             match load_local_skin_file(&path) {
-                Ok(image) => {
+                Ok((image, slim)) => {
                     let options = TextureOptions::NEAREST;
                     self.skin = Some(ctx.load_texture("skins-skin", image, options));
                     self.cape = None;
                     self.skin_url = None;
                     self.cape_url = None;
+                    self.viewer.slim = slim;
+                    self.detected_slim = Some(slim);
                     self.has_custom_skin = true;
                     self.active_preset = SkinPreset::None;
                     self.status = "Custom local skin active.".into();

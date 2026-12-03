@@ -1,9 +1,10 @@
 use crate::app::state::AppState;
 use crate::ui::components::{card_frame, page_header};
-use crate::ui::theme::{format_bytes, palette, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{format_bytes, palette};
 use egui::{CornerRadius, RichText, Stroke};
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     page_header(ui, "Screenshots", "Images captured in Minecraft with F2.");
     ui.horizontal(|ui| {
         let name = state
@@ -52,7 +53,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         })
         .cloned()
         .collect();
-    ui.label(RichText::new(format!("{} images", entries.len())).color(TEXT2));
+    ui.label(RichText::new(format!("{} images", entries.len())).color(p.text2));
     ui.add_space(8.0);
     if entries.is_empty() {
         card_frame(ui, |ui| {
@@ -60,12 +61,15 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 RichText::new("No screenshots yet")
                     .size(18.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
-            ui.label(RichText::new("Press F2 while playing. Images saved by your MONORYX instances will appear here.").color(TEXT2));
+            ui.label(RichText::new("Press F2 while playing. Images saved by your MONORYX instances will appear here.").color(p.text2));
             if let Some(instance) = state.selected() {
                 if ui.button("Open screenshot folder").clicked() {
-                    let _ = open::that(state.instances.game_dir(&instance.id).join("screenshots"));
+                    let _ = crate::ui::components::open_instance_subfolder(
+                        &state.instances.game_dir(&instance.id),
+                        Some("screenshots"),
+                    );
                 }
             }
         });
@@ -120,7 +124,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                         egui::Align2::CENTER_CENTER,
                                         "Loading preview",
                                         egui::FontId::proportional(12.0),
-                                        MUTED,
+                                        p.muted,
                                     );
                                 }
                                 ui.add_space(6.0);
@@ -133,7 +137,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                             .to_string_lossy(),
                                     )
                                     .strong()
-                                    .color(TEXT),
+                                    .color(p.text),
                                 )
                                 .on_hover_text(entry.path.display().to_string());
                                 ui.label(
@@ -143,20 +147,44 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                         format_bytes(entry.bytes)
                                     ))
                                     .size(11.0)
-                                    .color(TEXT2),
+                                    .color(p.text2),
                                 );
                                 let captured: chrono::DateTime<chrono::Local> =
                                     entry.modified.into();
-                                ui.label(
-                                    RichText::new(
-                                        captured.format("%b %-d, %Y · %I:%M %p").to_string(),
-                                    )
-                                    .size(11.0)
-                                    .color(TEXT2),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(
+                                            captured.format("%b %-d, %Y · %I:%M %p").to_string(),
+                                        )
+                                        .size(11.0)
+                                        .color(p.text2),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if crate::ui::components::compact_secondary_button(
+                                                ui, "Copy",
+                                            )
+                                            .on_hover_text("Copy screenshot image to clipboard")
+                                            .clicked()
+                                            {
+                                                match crate::utils::system::copy_image_file_to_clipboard(
+                                                    &entry.path,
+                                                ) {
+                                                    Ok(()) => {
+                                                        state.notify(
+                                                            "Screenshot copied to clipboard!",
+                                                        );
+                                                    }
+                                                    Err(err) => state.fail(err),
+                                                }
+                                            }
+                                        },
+                                    );
+                                });
                             });
                         let click = ui.interact(
-                            response.response.rect,
+                            response.response.rect.shrink2(egui::vec2(0.0, 26.0)),
                             ui.make_persistent_id(&entry.path),
                             egui::Sense::click(),
                         );

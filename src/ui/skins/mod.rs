@@ -194,8 +194,12 @@ pub(crate) async fn download_image(
         return Err("Texture dimensions exceed limit.".into());
     }
 
-    if skin && (width, height) == (64, 32) {
-        image = upgrade_legacy_skin(&image);
+    if skin {
+        if (width, height) == (64, 32) {
+            image = upgrade_legacy_skin(&image);
+        } else if matches!((width, height), (64, 64) | (128, 128)) {
+            fill_missing_left_limbs(&mut image);
+        }
     }
 
     Ok(ColorImage::from_rgba_unmultiplied(
@@ -288,24 +292,117 @@ pub(crate) async fn upload_skin(
     Ok(())
 }
 
-pub(crate) fn load_local_skin_file(path: &std::path::Path) -> Result<ColorImage, String> {
+pub(crate) fn detect_slim_skin(image: &image::RgbaImage) -> bool {
+    let (width, height) = image.dimensions();
+    if width < 64 || width != height || !width.is_multiple_of(64) {
+        return false;
+    }
+    let unit = width / 64;
+    let region_has_opaque = |x0: u32, y0: u32, w: u32, h: u32| -> bool {
+        for y in (y0 * unit)..((y0 + h) * unit) {
+            for x in (x0 * unit)..((x0 + w) * unit) {
+                if image.get_pixel(x, y).0[3] > 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+
+    let right_body = region_has_opaque(40, 20, 14, 12);
+    let right_classic_extra = region_has_opaque(54, 20, 2, 12);
+    if right_body && !right_classic_extra {
+        return true;
+    }
+
+    let left_body = region_has_opaque(32, 52, 14, 12);
+    let left_classic_extra = region_has_opaque(46, 52, 2, 12);
+    left_body && !left_classic_extra
+}
+
+fn fill_missing_left_limbs(image: &mut image::RgbaImage) {
+    let (width, height) = image.dimensions();
+    if width < 64 || width != height || !width.is_multiple_of(64) {
+        return;
+    }
+    let unit = width / 64;
+    let region_has_opaque = |img: &image::RgbaImage, x0: u32, y0: u32, w: u32, h: u32| -> bool {
+        for y in (y0 * unit)..((y0 + h) * unit) {
+            for x in (x0 * unit)..((x0 + w) * unit) {
+                if img.get_pixel(x, y).0[3] > 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+
+    const LEG_MIRRORS: [[u32; 6]; 6] = [
+        [4, 16, 4, 4, 20, 48],
+        [8, 16, 4, 4, 24, 48],
+        [0, 20, 4, 12, 24, 52],
+        [4, 20, 4, 12, 20, 52],
+        [8, 20, 4, 12, 16, 52],
+        [12, 20, 4, 12, 28, 52],
+    ];
+    const ARM_MIRRORS: [[u32; 6]; 6] = [
+        [44, 16, 4, 4, 36, 48],
+        [48, 16, 4, 4, 40, 48],
+        [40, 20, 4, 12, 40, 52],
+        [44, 20, 4, 12, 36, 52],
+        [48, 20, 4, 12, 32, 52],
+        [52, 20, 4, 12, 44, 52],
+    ];
+
+    if region_has_opaque(image, 0, 16, 16, 16) && !region_has_opaque(image, 16, 48, 16, 16) {
+        for [sx, sy, w, h, dx, dy] in LEG_MIRRORS {
+            let patch = image::imageops::crop_imm(image, sx * unit, sy * unit, w * unit, h * unit)
+                .to_image();
+            let mirrored = image::imageops::flip_horizontal(&patch);
+            image::imageops::replace(image, &mirrored, i64::from(dx * unit), i64::from(dy * unit));
+        }
+    }
+
+    if region_has_opaque(image, 40, 16, 16, 16) && !region_has_opaque(image, 32, 48, 16, 16) {
+        for [sx, sy, w, h, dx, dy] in ARM_MIRRORS {
+            let patch = image::imageops::crop_imm(image, sx * unit, sy * unit, w * unit, h * unit)
+                .to_image();
+            let mirrored = image::imageops::flip_horizontal(&patch);
+            image::imageops::replace(image, &mirrored, i64::from(dx * unit), i64::from(dy * unit));
+        }
+    }
+}
+
+pub(crate) fn normalize_skin_image(
+    mut image: image::RgbaImage,
+) -> Result<(image::RgbaImage, bool), String> {
+    let (width, height) = image.dimensions();
+    if (width, height) == (64, 32) {
+        return Ok((upgrade_legacy_skin(&image), false));
+    }
+    if !matches!((width, height), (64, 64) | (128, 128)) {
+        return Err("Skin must be a 64x64, 64x32, or 128x128 PNG.".into());
+    }
+    fill_missing_left_limbs(&mut image);
+    let slim = detect_slim_skin(&image);
+    Ok((image, slim))
+}
+
+pub(crate) fn load_local_skin_file(path: &std::path::Path) -> Result<(ColorImage, bool), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if bytes.len() > MAX_TEXTURE_BYTES {
         return Err("Skin file exceeds size limit.".into());
     }
-    let mut image = image::load_from_memory(&bytes)
+    let decoded = image::load_from_memory(&bytes)
         .map_err(|e| e.to_string())?
         .to_rgba8();
-    let (width, height) = image.dimensions();
-    if width != 64 || !matches!(height, 32 | 64) {
-        return Err("Skin must be a 64x64 or 64x32 PNG.".into());
-    }
-    if height == 32 {
-        image = upgrade_legacy_skin(&image);
-    }
-    Ok(ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
+    let (image, slim) = normalize_skin_image(decoded)?;
+    Ok((
+        ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            image.as_raw(),
+        ),
+        slim,
     ))
 }
 
@@ -313,26 +410,25 @@ pub(crate) fn save_offline_skin(
     skins_dir: &std::path::Path,
     username: &str,
     source_path: &std::path::Path,
-) -> Result<ColorImage, String> {
+) -> Result<(ColorImage, bool), String> {
     let bytes = std::fs::read(source_path).map_err(|e| e.to_string())?;
     if bytes.len() > MAX_TEXTURE_BYTES {
         return Err("Skin file is too large.".into());
     }
-    let decoded = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
-    if decoded.width() != 64 || !matches!(decoded.height(), 32 | 64) {
-        return Err("Skin must be a 64x64 or 64x32 PNG.".into());
-    }
-    let mut image = decoded.to_rgba8();
-    if decoded.height() == 32 {
-        image = upgrade_legacy_skin(&image);
-    }
+    let decoded = image::load_from_memory(&bytes)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let (image, slim) = normalize_skin_image(decoded)?;
     std::fs::create_dir_all(skins_dir).map_err(|e| e.to_string())?;
     let dest = skins_dir.join(format!("{username}.png"));
     image.save(&dest).map_err(|e| e.to_string())?;
 
-    Ok(ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
+    Ok((
+        ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            image.as_raw(),
+        ),
+        slim,
     ))
 }
 
@@ -878,6 +974,42 @@ mod tests {
 
         let invalid = serde_json::json!({ "status": "ok" });
         assert_eq!(extract_url_from_json(&invalid, None), None);
+    }
+
+    #[test]
+    fn test_detect_slim_skin_distinguishes_classic_and_slim() {
+        let mut classic = image::RgbaImage::new(64, 64);
+        for y in 20..32 {
+            for x in 40..56 {
+                classic.put_pixel(x, y, image::Rgba([40, 40, 40, 255]));
+            }
+        }
+        assert!(!detect_slim_skin(&classic));
+
+        let mut slim = image::RgbaImage::new(64, 64);
+        for y in 20..32 {
+            for x in 40..54 {
+                slim.put_pixel(x, y, image::Rgba([40, 40, 40, 255]));
+            }
+        }
+        assert!(detect_slim_skin(&slim));
+    }
+
+    #[test]
+    fn test_normalize_mirrors_empty_left_limbs_in_64x64() {
+        let mut partial = image::RgbaImage::new(64, 64);
+        for y in 16..32 {
+            for x in 40..56 {
+                partial.put_pixel(x, y, image::Rgba([90, 120, 160, 255]));
+            }
+            for x in 0..16 {
+                partial.put_pixel(x, y, image::Rgba([50, 70, 90, 255]));
+            }
+        }
+        let (fixed, slim) = normalize_skin_image(partial).unwrap();
+        assert!(!slim);
+        assert_eq!(fixed.get_pixel(36, 52).0[3], 255);
+        assert_eq!(fixed.get_pixel(20, 52).0[3], 255);
     }
 
     #[test]

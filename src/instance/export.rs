@@ -224,6 +224,173 @@ pub fn export_quick_zip(
     Ok(out_file)
 }
 
+pub fn export_mrpack(
+    instance_dir: &Path,
+    cfg: &InstanceConfig,
+    entries: &[crate::content::InstalledEntry],
+    out_mrpack: &Path,
+) -> Result<()> {
+    use std::io::Write as _;
+    let game = instance_dir.join("game");
+    let entry_map: std::collections::HashMap<(&str, &str), &crate::content::InstalledEntry> =
+        entries
+            .iter()
+            .map(|e| ((e.kind.subdir(), e.file_name.as_str()), e))
+            .collect();
+
+    let mut dependencies = serde_json::Map::new();
+    dependencies.insert(
+        "minecraft".to_string(),
+        serde_json::Value::String(cfg.minecraft_version.clone()),
+    );
+    if !cfg.loader_version.trim().is_empty() {
+        let loader_key = match cfg.loader {
+            crate::instance::config::LoaderKind::Fabric => Some("fabric-loader"),
+            crate::instance::config::LoaderKind::Quilt => Some("quilt-loader"),
+            crate::instance::config::LoaderKind::Forge => Some("forge"),
+            crate::instance::config::LoaderKind::Neoforge => Some("neoforge"),
+            crate::instance::config::LoaderKind::Vanilla
+            | crate::instance::config::LoaderKind::Custom => None,
+        };
+        if let Some(key) = loader_key {
+            dependencies.insert(
+                key.to_string(),
+                serde_json::Value::String(cfg.loader_version.clone()),
+            );
+        }
+    }
+
+    let mut index_files = Vec::new();
+    let mut overrides: Vec<(String, std::path::PathBuf)> = Vec::new();
+
+    for subdir in ["mods", "resourcepacks", "shaderpacks"] {
+        let dir = game.join(subdir);
+        if !dir.is_dir() {
+            continue;
+        }
+        for item in std::fs::read_dir(&dir)? {
+            let item = item?;
+            if !item.file_type()?.is_file() {
+                continue;
+            }
+            let name = item.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".jar") && !name.ends_with(".zip") {
+                continue;
+            }
+            let path = item.path();
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let meta = entry_map.get(&(subdir, name.as_str())).copied();
+            let modrinth_url = meta.and_then(|entry| {
+                let proj = entry.project_id.as_deref()?;
+                let ver = entry.version_id.as_deref()?;
+                if proj.is_empty() || ver.is_empty() {
+                    return None;
+                }
+                let encoded = url::form_urlencoded::byte_serialize(name.as_bytes())
+                    .collect::<String>()
+                    .replace('+', "%20");
+                Some(format!(
+                    "https://cdn.modrinth.com/data/{proj}/versions/{ver}/{encoded}"
+                ))
+            });
+            if let Some(download_url) = modrinth_url {
+                let sha1 = meta
+                    .and_then(|e| e.file_hash_sha1.clone())
+                    .or_else(|| crate::utils::hash::sha1_file(&path).ok())
+                    .unwrap_or_default();
+                let sha512 = meta
+                    .and_then(|e| e.file_hash_sha512.clone())
+                    .or_else(|| crate::utils::hash::sha512_file(&path).ok())
+                    .unwrap_or_default();
+                if !sha1.is_empty() && !sha512.is_empty() {
+                    index_files.push(serde_json::json!({
+                        "path": format!("{subdir}/{name}"),
+                        "hashes": { "sha1": sha1, "sha512": sha512 },
+                        "env": { "client": "required", "server": "optional" },
+                        "downloads": [download_url],
+                        "fileSize": size
+                    }));
+                    continue;
+                }
+            }
+            overrides.push((format!("overrides/{subdir}/{name}"), path));
+        }
+    }
+
+    let config_dir = game.join("config");
+    if config_dir.is_dir() {
+        collect_mrpack_overrides(
+            &config_dir,
+            &config_dir,
+            "overrides/config",
+            &mut overrides,
+            0,
+        );
+    }
+
+    let index = serde_json::json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": "1.0.0",
+        "name": cfg.name,
+        "summary": format!("Exported from MONORYX v{}", env!("CARGO_PKG_VERSION")),
+        "files": index_files,
+        "dependencies": dependencies
+    });
+
+    let file = std::fs::File::create(out_mrpack)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("modrinth.index.json", opts)
+        .map_err(|e| MonoryxError::Archive(e.to_string()))?;
+    zip.write_all(serde_json::to_string_pretty(&index)?.as_bytes())
+        .map_err(MonoryxError::Io)?;
+
+    for (arc_path, disk_path) in overrides {
+        if let Ok(bytes) = std::fs::read(&disk_path) {
+            zip.start_file(arc_path, opts)
+                .map_err(|e| MonoryxError::Archive(e.to_string()))?;
+            zip.write_all(&bytes).map_err(MonoryxError::Io)?;
+        }
+    }
+
+    zip.finish()
+        .map_err(|e| MonoryxError::Archive(e.to_string()))?;
+    Ok(())
+}
+
+fn collect_mrpack_overrides(
+    root: &Path,
+    dir: &Path,
+    prefix: &str,
+    out: &mut Vec<(String, std::path::PathBuf)>,
+    depth: usize,
+) {
+    if depth > 4 || out.len() >= 400 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= 400 {
+            break;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_mrpack_overrides(root, &path, prefix, out, depth + 1);
+        } else if path.is_file()
+            && std::fs::metadata(&path).is_ok_and(|m| m.len() <= 4 * 1024 * 1024)
+        {
+            if let Ok(rel) = path.strip_prefix(root) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                out.push((format!("{prefix}/{rel_str}"), path));
+            }
+        }
+    }
+}
+
 pub fn read_export_manifest(zip_path: &Path) -> Result<InstanceExportManifest> {
     let f = std::fs::File::open(zip_path)?;
     let mut zip = zip::ZipArchive::new(f).map_err(|e| MonoryxError::Archive(e.to_string()))?;
@@ -528,6 +695,12 @@ mod tests {
             play_time_secs: 0,
             boost_mode: None,
             appcds_pending: false,
+            pinned: false,
+            custom_software_label: String::new(),
+            custom_version_json: String::new(),
+            custom_extra_jars: Vec::new(),
+            server_playtime_secs: std::collections::BTreeMap::new(),
+            recent_sessions: Vec::new(),
         };
         let entries = vec![
             crate::content::InstalledEntry {
@@ -653,5 +826,59 @@ mod tests {
         assert!(jvm.contains("-Djava.library.path=natives"));
         assert!(game.contains("--fullscreen"));
         assert!(stripped.is_empty(), "stripped {stripped:?}");
+    }
+
+    #[test]
+    fn export_mrpack_writes_modrinth_index_and_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let inst_dir = dir.path().join("inst");
+        let mods_dir = inst_dir.join("game").join("mods");
+        let cfg_dir = inst_dir.join("game").join("config");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::write(mods_dir.join("sodium.jar"), b"sodium-bytes").unwrap();
+        std::fs::write(mods_dir.join("local.jar"), b"local-bytes").unwrap();
+        std::fs::write(cfg_dir.join("sodium.json"), b"{}").unwrap();
+
+        let cfg = InstanceConfig::new(
+            "Pack".into(),
+            "1.21.1".into(),
+            crate::instance::config::LoaderKind::Fabric,
+            "0.16.14".into(),
+        );
+        let entries = vec![crate::content::InstalledEntry {
+            file_name: "sodium.jar".into(),
+            kind: crate::content::ContentKind::Mod,
+            project_id: Some("AANobbMI".into()),
+            project_slug: Some("sodium".into()),
+            project_title: Some("Sodium".into()),
+            version_id: Some("ver123".into()),
+            version_number: Some("0.6.0".into()),
+            file_hash_sha512: None,
+            file_hash_sha1: None,
+            size: 12,
+            enabled: true,
+            installed_at: String::new(),
+            loader: "fabric".into(),
+            game_version: "1.21.1".into(),
+        }];
+        let out = dir.path().join("pack.mrpack");
+        export_mrpack(&inst_dir, &cfg, &entries, &out).unwrap();
+
+        let file = std::fs::File::open(&out).unwrap();
+        let mut zip = zip::ZipArchive::new(file).unwrap();
+        let mut idx_str = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("modrinth.index.json").unwrap(),
+            &mut idx_str,
+        )
+        .unwrap();
+        let idx: serde_json::Value = serde_json::from_str(&idx_str).unwrap();
+        assert_eq!(idx["formatVersion"], 1);
+        assert_eq!(idx["dependencies"]["minecraft"], "1.21.1");
+        assert_eq!(idx["dependencies"]["fabric-loader"], "0.16.14");
+        assert_eq!(idx["files"].as_array().unwrap().len(), 1);
+        assert!(zip.by_name("overrides/mods/local.jar").is_ok());
+        assert!(zip.by_name("overrides/config/sodium.json").is_ok());
     }
 }

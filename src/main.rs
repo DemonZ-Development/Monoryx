@@ -23,16 +23,8 @@ pub mod utils;
 
 use crate::app::state::AppState;
 
-fn monoryx_icon() -> egui::IconData {
-    let icon = image::load_from_memory(include_bytes!("../assets/icon.png"))
-        .expect("bundled MONORYX icon is valid")
-        .into_rgba8();
-    let (width, height) = icon.dimensions();
-    egui::IconData {
-        rgba: icon.into_raw(),
-        width,
-        height,
-    }
+fn monoryx_icon(theme: crate::config::ThemeKind, custom_accent: Option<[u8; 3]>) -> egui::IconData {
+    crate::ui::icon::render_window_icon(theme, custom_accent)
 }
 
 fn main() -> eframe::Result<()> {
@@ -72,7 +64,10 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([850.0, 560.0])
         .with_maximized(start_max)
         .with_title(app_title.clone())
-        .with_icon(monoryx_icon());
+        .with_icon(monoryx_icon(
+            startup_config.theme,
+            startup_config.custom_accent,
+        ));
     if !start_max {
         let (width, height) = (
             startup_config.window_width.clamp(850.0, 2560.0),
@@ -89,8 +84,17 @@ fn main() -> eframe::Result<()> {
         &app_title,
         options,
         Box::new(|cc| {
-            crate::ui::theme::apply_theme(&cc.egui_ctx);
             let state = AppState::new(cc);
+            crate::ui::theme::apply_appearance(
+                &cc.egui_ctx,
+                state.config.theme,
+                state.config.custom_accent,
+                state.config.ui_style,
+                state.config.ui_density,
+                &state.config.font,
+                state.config.font_scale,
+                &state.paths.fonts_dir(),
+            );
 
             for path in startup_packs {
                 let _ = state

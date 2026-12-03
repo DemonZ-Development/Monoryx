@@ -1,6 +1,6 @@
 use crate::app::events::Page;
 use crate::app::state::AppState;
-use crate::ui::theme::{metrics, type_scale, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{metrics, type_scale};
 use egui::RichText;
 
 struct Command {
@@ -23,6 +23,7 @@ fn commands(state: &AppState) -> Vec<Command> {
     let mut list: Vec<Command> = [
         (Page::Home, "Go to Home", "Ctrl+1", "/home"),
         (Page::Instances, "Go to Instances", "Ctrl+2", "/instances"),
+        (Page::Servers, "Go to Servers", "", "/servers"),
         (Page::Worlds, "Go to Worlds & Files", "Ctrl+3", "/worlds"),
         (Page::Discover, "Go to Discover", "Ctrl+4", "/discover"),
         (Page::Library, "Go to Library", "Ctrl+5", "/library"),
@@ -74,18 +75,47 @@ fn commands(state: &AppState) -> Vec<Command> {
         group: "Actions",
         run: act(|state: &mut AppState| state.toggle_boost()),
     });
+    list.push(Command {
+        label: "What's New (Changelog)".into(),
+        hint: format!("v{}", env!("CARGO_PKG_VERSION")),
+        slash: "/changelog",
+        group: "Actions",
+        run: act(|state: &mut AppState| crate::ui::changelog::open_whats_new(state)),
+    });
+    list.push(Command {
+        label: "Keyboard shortcuts".into(),
+        hint: "Ctrl+/".into(),
+        slash: "/shortcuts",
+        group: "Actions",
+        run: act(|state: &mut AppState| state.shortcuts_modal_open = true),
+    });
+    list.push(Command {
+        label: "Start guided avatar tour".into(),
+        hint: "Quest".into(),
+        slash: "/tour",
+        group: "Actions",
+        run: act(|state: &mut AppState| state.start_tour()),
+    });
     for theme in crate::config::ThemeKind::all() {
-        let (hint, slash): (&'static str, &'static str) = match theme {
-            crate::config::ThemeKind::Monochrome => ("", "/monochrome"),
-            crate::config::ThemeKind::Gloss => ("", "/gloss"),
-            crate::config::ThemeKind::Aurora => ("", "/aurora"),
-            crate::config::ThemeKind::Halloween => ("🎃", "/halloween"),
-            crate::config::ThemeKind::SoftPink => ("", "/softpink"),
-            crate::config::ThemeKind::SoftBrown => ("", "/softbrown"),
+        let (icon, _) = theme.short_badge();
+        let slash: &'static str = match theme {
+            crate::config::ThemeKind::Aether => "/aether",
+            crate::config::ThemeKind::Monochrome => "/monochrome",
+            crate::config::ThemeKind::Obsidian => "/obsidian",
+            crate::config::ThemeKind::Gloss => "/gloss",
+            crate::config::ThemeKind::Aurora => "/aurora",
+            crate::config::ThemeKind::Emerald => "/emerald",
+            crate::config::ThemeKind::Nord => "/nord",
+            crate::config::ThemeKind::Crimson => "/crimson",
+            crate::config::ThemeKind::Halloween => "/halloween",
+            crate::config::ThemeKind::SoftPink => "/softpink",
+            crate::config::ThemeKind::SoftBrown => "/softbrown",
+            crate::config::ThemeKind::PaperLight => "/paper",
+            crate::config::ThemeKind::FrostLight => "/frost",
         };
         list.push(Command {
             label: format!("Theme: {}", theme.label()),
-            hint: hint.to_string(),
+            hint: icon.to_string(),
             slash,
             group: "Themes",
             run: act(move |state: &mut AppState| {
@@ -98,6 +128,7 @@ fn commands(state: &AppState) -> Vec<Command> {
         let slash: &'static str = match layout {
             crate::config::UiLayout::Sidebar => "/sidebar",
             crate::config::UiLayout::Topbar => "/topbar",
+            crate::config::UiLayout::Rail => "/rail",
         };
         list.push(Command {
             label: format!("Layout: {}", layout.label()),
@@ -106,6 +137,51 @@ fn commands(state: &AppState) -> Vec<Command> {
             group: "Layout",
             run: act(move |state: &mut AppState| {
                 state.config.ui_layout = layout;
+                state.save_config();
+            }),
+        });
+    }
+    for style in crate::config::UiStyle::all() {
+        let slash: &'static str = match style {
+            crate::config::UiStyle::Classic => "/classic",
+            crate::config::UiStyle::Studio => "/studio",
+        };
+        list.push(Command {
+            label: format!("Interface style: {}", style.label()),
+            hint: String::new(),
+            slash,
+            group: "Appearance",
+            run: act(move |state: &mut AppState| {
+                state.config.ui_style = style;
+                state.save_config();
+            }),
+        });
+    }
+    for density in crate::config::UiDensity::all() {
+        let slash: &'static str = match density {
+            crate::config::UiDensity::Comfortable => "/comfortable",
+            crate::config::UiDensity::Compact => "/compact",
+        };
+        list.push(Command {
+            label: format!("Density: {}", density.label()),
+            hint: String::new(),
+            slash,
+            group: "Appearance",
+            run: act(move |state: &mut AppState| {
+                state.config.ui_density = density;
+                state.save_config();
+            }),
+        });
+    }
+    for preset in crate::config::FontChoice::presets() {
+        let label = preset.label();
+        list.push(Command {
+            label: format!("Font: {label}"),
+            hint: String::new(),
+            slash: "/font",
+            group: "Appearance",
+            run: act(move |state: &mut AppState| {
+                state.config.font = preset.clone();
                 state.save_config();
             }),
         });
@@ -131,17 +207,40 @@ fn commands(state: &AppState) -> Vec<Command> {
                 state.edit_instance = state.selected();
             }),
         });
-        list.push(Command {
-            label: "Open game folder".into(),
-            hint: String::new(),
-            slash: "/folder",
-            group: "Actions",
-            run: act(|state: &mut AppState| {
-                if let Some(cfg) = state.selected() {
-                    let _ = open::that(state.instances.game_dir(&cfg.id));
-                }
-            }),
-        });
+        for (label, hint, slash, sub) in [
+            ("Open game folder", "Ctrl+O", "/folder", None),
+            ("Open mods/ folder", "", "/mods", Some("mods")),
+            (
+                "Open shaderpacks/ folder",
+                "",
+                "/shaders",
+                Some("shaderpacks"),
+            ),
+            (
+                "Open resourcepacks/ folder",
+                "",
+                "/resourcepacks",
+                Some("resourcepacks"),
+            ),
+            ("Open saves/ folder", "", "/saves", Some("saves")),
+            ("Open config/ folder", "", "/config", Some("config")),
+        ] {
+            list.push(Command {
+                label: label.into(),
+                hint: hint.into(),
+                slash,
+                group: "Files",
+                run: act(move |state: &mut AppState| {
+                    if let Some(cfg) = state.selected() {
+                        let dir = state.instances.game_dir(&cfg.id);
+                        if let Err(err) = crate::ui::components::open_instance_subfolder(&dir, sub)
+                        {
+                            state.fail(format!("Could not open folder: {err}"));
+                        }
+                    }
+                }),
+            });
+        }
     }
 
     for cfg in state.instance_list.iter().take(40) {
@@ -270,6 +369,17 @@ pub fn handle_shortcuts(state: &mut AppState, ctx: &egui::Context) {
             state.command_palette_query.clear();
         }
     }
+    if ctrl && ctx.input(|i| i.key_pressed(egui::Key::O)) {
+        if let Some(cfg) = state.selected() {
+            let dir = state.instances.game_dir(&cfg.id);
+            if let Err(err) = crate::ui::components::open_instance_subfolder(&dir, None) {
+                state.fail(format!("Could not open folder: {err}"));
+            }
+        }
+    }
+    if ctrl && ctx.input(|i| i.key_pressed(egui::Key::Slash)) {
+        state.shortcuts_modal_open = !state.shortcuts_modal_open;
+    }
     if !ctrl {
         if !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Slash)) {
             state.command_palette_open = true;
@@ -383,7 +493,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                     if index > 0 {
                         ui.add_space(6.0);
                     }
-                    ui.label(crate::ui::theme::section_label(command.group));
+                    ui.label(crate::ui::theme::section_label_for(ui.ctx(), command.group));
                     last_group = command.group;
                 }
                 let p = crate::ui::theme::palette(ui.ctx());
@@ -408,7 +518,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                             egui::Align2::LEFT_CENTER,
                             &command.label,
                             egui::FontId::proportional(type_scale::BODY),
-                            TEXT,
+                            p.text,
                         );
                         if !command.hint.is_empty() {
                             ui.painter().text(
@@ -416,7 +526,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                                 egui::Align2::RIGHT_CENTER,
                                 &command.hint,
                                 egui::FontId::proportional(type_scale::CAPTION),
-                                MUTED,
+                                p.muted,
                             );
                         }
                         response
@@ -427,7 +537,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                 }
             }
             if ranked.is_empty() {
-                ui.label(RichText::new("No matching commands").color(TEXT2));
+                let p = crate::ui::theme::palette(ui.ctx());
+                ui.label(RichText::new("No matching commands").color(p.text2));
             }
         });
 
@@ -437,18 +548,32 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
     } else if submit {
         if let Some(command) = ranked.first() {
             (command.1.run)(state);
-            if state.config.theme != crate::ui::theme::current_theme(ctx) {
-                crate::ui::theme::apply_selected_theme(ctx, state.config.theme);
-            }
+            crate::ui::theme::apply_appearance(
+                ctx,
+                state.config.theme,
+                state.config.custom_accent,
+                state.config.ui_style,
+                state.config.ui_density,
+                &state.config.font,
+                state.config.font_scale,
+                &state.paths.fonts_dir(),
+            );
         }
         state.command_palette_open = false;
         state.command_palette_query.clear();
     } else if let Some(index) = chosen {
         if let Some(command) = ranked.get(index) {
             (command.1.run)(state);
-            if state.config.theme != crate::ui::theme::current_theme(ctx) {
-                crate::ui::theme::apply_selected_theme(ctx, state.config.theme);
-            }
+            crate::ui::theme::apply_appearance(
+                ctx,
+                state.config.theme,
+                state.config.custom_accent,
+                state.config.ui_style,
+                state.config.ui_density,
+                &state.config.font,
+                state.config.font_scale,
+                &state.paths.fonts_dir(),
+            );
         }
         state.command_palette_open = false;
         state.command_palette_query.clear();

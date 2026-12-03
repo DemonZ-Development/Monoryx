@@ -17,6 +17,8 @@ pub struct Settings {
     pub show_world: bool,
     pub show_server: bool,
     pub show_elapsed: bool,
+    pub show_mod_count: bool,
+    pub show_playtime: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -27,8 +29,22 @@ impl Default for Settings {
             show_world: true,
             show_server: true,
             show_elapsed: true,
+            show_mod_count: true,
+            show_playtime: true,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LauncherSummary {
+    pub instance_count: usize,
+    pub active_instance: Option<String>,
+    pub active_version: Option<String>,
+    pub active_loader: Option<String>,
+    pub active_mods: usize,
+    pub total_playtime_secs: u64,
+    pub theme_label: String,
+    pub started: i64,
 }
 
 pub struct Session<'a> {
@@ -37,6 +53,34 @@ pub struct Session<'a> {
     pub loader: &'a str,
     pub activity: &'a GameActivity,
     pub started: i64,
+    pub mod_count: usize,
+    pub memory_mb: u64,
+    pub eco_mode: bool,
+    pub playtime_secs: u64,
+}
+
+fn format_compact_playtime(secs: u64) -> Option<String> {
+    if secs < 60 {
+        return None;
+    }
+    let hours = secs / 3600;
+    let mins = (secs % 3600) / 60;
+    if hours > 0 {
+        Some(format!("{hours}h {mins}m played"))
+    } else {
+        Some(format!("{mins}m played"))
+    }
+}
+
+fn loader_asset_key(loader: &str) -> &'static str {
+    match loader.to_ascii_lowercase().as_str() {
+        "fabric" => "loader_fabric",
+        "neoforge" => "loader_neoforge",
+        "forge" => "loader_forge",
+        "quilt" => "loader_quilt",
+        "vanilla" => "loader_vanilla",
+        _ => "loader_custom",
+    }
 }
 
 fn text(value: &str) -> String {
@@ -63,6 +107,15 @@ fn text(value: &str) -> String {
 }
 
 pub fn activity(settings: &Settings, page: &str, session: Option<Session<'_>>) -> Option<Value> {
+    activity_with_summary(settings, page, session, None)
+}
+
+pub fn activity_with_summary(
+    settings: &Settings,
+    page: &str,
+    session: Option<Session<'_>>,
+    summary: Option<&LauncherSummary>,
+) -> Option<Value> {
     if session.is_none() && !settings.show_launcher {
         return None;
     }
@@ -80,21 +133,143 @@ pub fn activity(settings: &Settings, page: &str, session: Option<Session<'_>>) -
             }
             GameActivity::Server { .. } => "Playing multiplayer".to_string(),
         };
-        let state = if settings.show_instance {
+        let mut state_parts = Vec::new();
+        if settings.show_instance {
+            state_parts.push(session.name.to_string());
+        } else {
+            state_parts.push(format!("Minecraft {}", session.version));
+        }
+        if settings.show_instance {
+            state_parts.push(format!("{} {}", session.version, session.loader));
+        } else {
+            state_parts.push(session.loader.to_string());
+        }
+        if settings.show_mod_count && session.mod_count > 0 {
+            state_parts.push(format!(
+                "{} {}",
+                session.mod_count,
+                if session.mod_count == 1 {
+                    "mod"
+                } else {
+                    "mods"
+                }
+            ));
+        }
+        if session.eco_mode {
+            state_parts.push("Eco".to_string());
+        }
+        if settings.show_playtime {
+            if let Some(pt) = format_compact_playtime(session.playtime_secs) {
+                state_parts.push(pt);
+            }
+        }
+        let state = state_parts.join(" · ");
+        let large_text = format!(
+            "MONORYX v{} · Minecraft {} ({})",
+            env!("CARGO_PKG_VERSION"),
+            session.version,
+            session.loader
+        );
+        let small_text = if settings.show_mod_count && session.memory_mb > 0 {
             format!(
-                "{} · {} · {}",
-                session.name, session.version, session.loader
+                "{} · {} mods · {:.1} GB RAM",
+                session.loader,
+                session.mod_count,
+                session.memory_mb as f64 / 1024.0
             )
         } else {
-            format!("Minecraft {} · {}", session.version, session.loader)
+            format!("{} loader", session.loader)
         };
-        let mut activity = json!({ "type": 0, "details": text(&details), "state": text(&state), "instance": false });
+        let mut activity = json!({
+            "type": 0,
+            "details": text(&details),
+            "state": text(&state),
+            "instance": false,
+            "assets": {
+                "large_image": "monoryx_logo",
+                "large_text": text(&large_text),
+                "small_image": loader_asset_key(session.loader),
+                "small_text": text(&small_text),
+            }
+        });
         if settings.show_elapsed {
             activity["timestamps"] = json!({ "start": session.started });
         }
         activity
+    } else if let Some(info) = summary {
+        let details = match page {
+            "Home" => {
+                if settings.show_instance {
+                    if let Some(name) = &info.active_instance {
+                        format!("Ready to play · {}", text(name))
+                    } else {
+                        "Getting ready to play".to_string()
+                    }
+                } else {
+                    "Getting ready to play".to_string()
+                }
+            }
+            "Discover" => "Browsing mods, shaders & packs".to_string(),
+            "Servers" => "Browsing multiplayer servers".to_string(),
+            "Skins" => "Customizing 3D character skin".to_string(),
+            "Worlds & Files" => "Managing worlds & files".to_string(),
+            "Instances" => format!("Organizing {} instances", info.instance_count),
+            "Library" => "Managing installed content".to_string(),
+            "Screenshots" => "Browsing screenshot gallery".to_string(),
+            "Settings" => {
+                if info.theme_label.is_empty() {
+                    "Customizing MONORYX".to_string()
+                } else {
+                    format!("Customizing MONORYX · {}", info.theme_label)
+                }
+            }
+            _ => format!("In MONORYX · {page}"),
+        };
+        let mut state_parts = vec![format!("MONORYX v{}", env!("CARGO_PKG_VERSION"))];
+        if let (Some(ver), Some(loader)) = (&info.active_version, &info.active_loader) {
+            state_parts.push(format!("{ver} {loader}"));
+        } else if info.instance_count > 0 {
+            state_parts.push(format!("{} instances", info.instance_count));
+        }
+        if settings.show_mod_count && info.active_mods > 0 {
+            state_parts.push(format!("{} mods", info.active_mods));
+        }
+        if settings.show_playtime {
+            if let Some(pt) = format_compact_playtime(info.total_playtime_secs) {
+                state_parts.push(pt);
+            }
+        }
+        let mut activity = json!({
+            "type": 0,
+            "details": text(&details),
+            "state": text(&state_parts.join(" · ")),
+            "instance": false,
+            "assets": {
+                "large_image": "monoryx_logo",
+                "large_text": text(&format!(
+                    "MONORYX v{} · Play. Modify. Nothing else.",
+                    env!("CARGO_PKG_VERSION")
+                )),
+            }
+        });
+        if settings.show_elapsed && info.started > 0 {
+            activity["timestamps"] = json!({ "start": info.started });
+        }
+        activity
     } else {
-        json!({ "type": 0, "details": "Getting ready to play", "state": text(&format!("MONORYX · {page}")), "instance": false })
+        json!({
+            "type": 0,
+            "details": "Getting ready to play",
+            "state": text(&format!("MONORYX · {page}")),
+            "instance": false,
+            "assets": {
+                "large_image": "monoryx_logo",
+                "large_text": text(&format!(
+                    "MONORYX v{} · Play. Modify. Nothing else.",
+                    env!("CARGO_PKG_VERSION")
+                )),
+            }
+        })
     };
     result["buttons"] = json!([
         { "label": "Get MONORYX", "url": LAUNCHER_URL },
@@ -114,6 +289,7 @@ pub struct Presence {
 struct PresenceModel {
     settings: Settings,
     page: String,
+    summary: Option<LauncherSummary>,
     games: std::collections::HashMap<String, OwnedSession>,
 }
 
@@ -123,6 +299,10 @@ struct OwnedSession {
     loader: String,
     activity: GameActivity,
     started: i64,
+    mod_count: usize,
+    memory_mb: u64,
+    eco_mode: bool,
+    playtime_secs: u64,
 }
 
 impl PresenceModel {
@@ -140,8 +320,12 @@ impl PresenceModel {
                 loader: &game.loader,
                 activity: &game.activity,
                 started: game.started,
+                mod_count: game.mod_count,
+                memory_mb: game.memory_mb,
+                eco_mode: game.eco_mode,
+                playtime_secs: game.playtime_secs,
             });
-        activity(&self.settings, &self.page, session)
+        activity_with_summary(&self.settings, &self.page, session, self.summary.as_ref())
     }
 }
 impl Presence {
@@ -175,18 +359,51 @@ impl Presence {
 
     pub fn configure(&self, settings: &Settings, page: &str) {
         self.change(|model| {
-            if model.settings == *settings && model.page == page {
+            if model.settings == *settings && model.page == page && model.summary.is_none() {
                 return false;
             }
             model.settings.clone_from(settings);
             if model.page != page {
                 model.page = page.to_string();
             }
+            model.summary = None;
+            true
+        });
+    }
+
+    pub fn configure_rich(&self, settings: &Settings, page: &str, summary: LauncherSummary) {
+        self.change(|model| {
+            if model.settings == *settings
+                && model.page == page
+                && model.summary.as_ref() == Some(&summary)
+            {
+                return false;
+            }
+            model.settings.clone_from(settings);
+            if model.page != page {
+                model.page = page.to_string();
+            }
+            model.summary = Some(summary);
             true
         });
     }
 
     pub fn game_started(&self, id: &str, name: &str, version: &str, loader: &str) {
+        self.game_started_rich(id, name, version, loader, 0, 0, false, 0);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn game_started_rich(
+        &self,
+        id: &str,
+        name: &str,
+        version: &str,
+        loader: &str,
+        mod_count: usize,
+        memory_mb: u64,
+        eco_mode: bool,
+        playtime_secs: u64,
+    ) {
         self.change(|model| {
             model.games.insert(
                 id.to_string(),
@@ -196,6 +413,10 @@ impl Presence {
                     loader: loader.to_string(),
                     activity: GameActivity::Loading,
                     started: chrono::Utc::now().timestamp(),
+                    mod_count,
+                    memory_mb,
+                    eco_mode,
+                    playtime_secs,
                 },
             );
             true
@@ -529,6 +750,10 @@ mod tests {
                     loader: "Fabric",
                     activity: &activity_state,
                     started: 100,
+                    mod_count: 12,
+                    memory_mb: 3072,
+                    eco_mode: false,
+                    playtime_secs: 3600,
                 }),
             )
             .unwrap()

@@ -36,18 +36,32 @@ struct Face {
     corners: [[f32; 3]; 4],
     uv: [f32; 4],
     cape: bool,
+    overlay: bool,
+    part_center: [f32; 3],
     rotated: [[f32; 3]; 4],
+    part_depth: f32,
     depth: f32,
+    shade: f32,
 }
 
 impl Face {
-    fn new(corners: [[f32; 3]; 4], uv: [f32; 4], cape: bool) -> Self {
+    fn new(
+        corners: [[f32; 3]; 4],
+        uv: [f32; 4],
+        cape: bool,
+        overlay: bool,
+        part_center: [f32; 3],
+    ) -> Self {
         Self {
             corners,
             uv,
             cape,
+            overlay,
+            part_center,
             rotated: corners,
+            part_depth: 0.0,
             depth: 0.0,
+            shade: 1.0,
         }
     }
 }
@@ -132,15 +146,21 @@ impl SkinViewer {
         let mut faces = Vec::with_capacity(96);
 
         for (min, max, base_uv, overlay_uv, inflate) in parts {
-            Self::part(&mut faces, min, max, base_uv, 0.0);
+            let center = [
+                (min[0] + max[0]) * 0.5,
+                (min[1] + max[1]) * 0.5,
+                (min[2] + max[2]) * 0.5,
+            ];
+            Self::part(&mut faces, min, max, base_uv, 0.0, false, center);
 
             if self.overlay {
-                Self::part(&mut faces, min, max, overlay_uv, inflate);
+                Self::part(&mut faces, min, max, overlay_uv, inflate, true, center);
             }
         }
 
         if let Some(texture) = cape.filter(|_| self.show_cape) {
             let [width, height] = texture.size();
+            let cape_center = [0.0, 0.0, -2.5];
 
             if !self.elytra && width >= 22 && height >= 17 {
                 faces.push(Face::new(
@@ -152,6 +172,8 @@ impl SkinViewer {
                     ],
                     [1.0, 1.0, 11.0, 17.0],
                     true,
+                    false,
+                    cape_center,
                 ));
                 faces.push(Face::new(
                     [
@@ -162,6 +184,8 @@ impl SkinViewer {
                     ],
                     [12.0, 1.0, 22.0, 17.0],
                     true,
+                    false,
+                    cape_center,
                 ));
             }
 
@@ -183,8 +207,21 @@ impl SkinViewer {
                         inner_u.reverse();
                     }
 
-                    faces.push(Face::new(outer, [outer_u[0], 2.0, outer_u[1], 22.0], true));
-                    faces.push(Face::new(inner, [inner_u[0], 2.0, inner_u[1], 22.0], true));
+                    let wing_center = [side * 7.0, 2.0, -3.25];
+                    faces.push(Face::new(
+                        outer,
+                        [outer_u[0], 2.0, outer_u[1], 22.0],
+                        true,
+                        false,
+                        wing_center,
+                    ));
+                    faces.push(Face::new(
+                        inner,
+                        [inner_u[0], 2.0, inner_u[1], 22.0],
+                        true,
+                        false,
+                        wing_center,
+                    ));
                 }
             }
         }
@@ -194,6 +231,8 @@ impl SkinViewer {
         for face in &mut faces {
             face.rotated = face.corners.map(|corner| self.rotate(corner));
             face.depth = face.rotated.iter().map(|corner| corner[2]).sum::<f32>() / 4.0;
+            face.part_depth = self.rotate(face.part_center)[2];
+            face.shade = Self::compute_shade(&face.rotated);
         }
 
         faces.retain(|face| {
@@ -213,7 +252,12 @@ impl SkinViewer {
             area > 0.0
         });
 
-        faces.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+        faces.sort_by(|a, b| {
+            a.part_depth
+                .total_cmp(&b.part_depth)
+                .then_with(|| a.overlay.cmp(&b.overlay))
+                .then_with(|| a.depth.total_cmp(&b.depth))
+        });
 
         let painter = ui.painter_at(rect);
         let mut current_id: Option<egui::TextureId> = None;
@@ -247,7 +291,38 @@ impl SkinViewer {
         }
     }
 
-    fn part(faces: &mut Vec<Face>, min: [f32; 3], max: [f32; 3], uv: [f32; 2], inflate: f32) {
+    fn compute_shade(rotated: &[[f32; 3]; 4]) -> f32 {
+        let e1 = [
+            rotated[1][0] - rotated[0][0],
+            rotated[1][1] - rotated[0][1],
+            rotated[1][2] - rotated[0][2],
+        ];
+        let e2 = [
+            rotated[3][0] - rotated[0][0],
+            rotated[3][1] - rotated[0][1],
+            rotated[3][2] - rotated[0][2],
+        ];
+        let nx = e1[1] * e2[2] - e1[2] * e2[1];
+        let ny = e1[2] * e2[0] - e1[0] * e2[2];
+        let nz = e1[0] * e2[1] - e1[1] * e2[0];
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if len <= f32::EPSILON {
+            return 1.0;
+        }
+        let inv = 1.0 / len;
+        let ndotl = (nx * inv * 0.24 + ny * inv * -0.42 + nz * inv * 0.87).clamp(0.0, 1.0);
+        0.78 + 0.22 * ndotl
+    }
+
+    fn part(
+        faces: &mut Vec<Face>,
+        min: [f32; 3],
+        max: [f32; 3],
+        uv: [f32; 2],
+        inflate: f32,
+        overlay: bool,
+        center: [f32; 3],
+    ) {
         let [width, height, depth] = [0, 1, 2].map(|axis| (max[axis] - min[axis]).round());
         let [x0, y0, z0] = min.map(|value| value - inflate);
         let [x1, y1, z1] = max.map(|value| value + inflate);
@@ -265,31 +340,43 @@ impl SkinViewer {
                 [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
                 [u1, v1, u2, v2],
                 false,
+                overlay,
+                center,
             ),
             Face::new(
                 [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
                 [u3, v1, u4, v2],
                 false,
+                overlay,
+                center,
             ),
             Face::new(
                 [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
                 [u, v1, u1, v2],
                 false,
+                overlay,
+                center,
             ),
             Face::new(
                 [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]],
                 [u2, v1, u3, v2],
                 false,
+                overlay,
+                center,
             ),
             Face::new(
                 [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
                 [u1, v, u2, v1],
                 false,
+                overlay,
+                center,
             ),
             Face::new(
                 [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]],
                 [u2, v, u2 + width, v1],
                 false,
+                overlay,
+                center,
             ),
         ]);
     }
@@ -325,6 +412,30 @@ impl SkinViewer {
             std::array::from_fn(|axis| lerp(a[axis], b[axis], t))
         };
 
+        let inset = |a: f32, b: f32, dim: f32| -> (f32, f32) {
+            let eps = 0.002 / dim.max(1.0);
+            if (b - a).abs() <= eps * 2.0 {
+                (a, b)
+            } else if a < b {
+                (a + eps, b - eps)
+            } else {
+                (a - eps, b + eps)
+            }
+        };
+
+        let (u_start, u_end) = inset(
+            face.uv[0] * unit / width as f32,
+            face.uv[2] * unit / width as f32,
+            width as f32,
+        );
+        let (v_start, v_end) = inset(
+            face.uv[1] * unit / height as f32,
+            face.uv[3] * unit / height as f32,
+            height as f32,
+        );
+        let shade_byte = (face.shade * 255.0).round().clamp(0.0, 255.0) as u8;
+        let vertex_color = Color32::from_rgb(shade_byte, shade_byte, shade_byte);
+
         let start_index = mesh.vertices.len() as u32;
 
         for row in 0..=GRID {
@@ -337,13 +448,13 @@ impl SkinViewer {
                 let bottom = mix(face.rotated[3], face.rotated[2], s);
                 let point = mix(top, bottom, t);
 
-                let u = lerp(face.uv[0], face.uv[2], s) * unit / width as f32;
-                let v = lerp(face.uv[1], face.uv[3], t) * unit / height as f32;
+                let u = lerp(u_start, u_end, s);
+                let v = lerp(v_start, v_end, t);
 
                 mesh.vertices.push(Vertex {
                     pos: Self::project(point, rect, scale),
                     uv: Pos2::new(u, v),
-                    color: Color32::WHITE,
+                    color: vertex_color,
                 });
             }
         }
@@ -389,5 +500,26 @@ mod tests {
         assert!(!viewer.overlay);
         assert!(!viewer.show_cape);
         assert!(viewer.elytra);
+    }
+
+    #[test]
+    fn compute_shade_distinguishes_front_and_side_faces() {
+        let front = [
+            [0.0, 0.0, 4.0],
+            [4.0, 0.0, 4.0],
+            [4.0, 4.0, 4.0],
+            [0.0, 4.0, 4.0],
+        ];
+        let bottom = [
+            [0.0, 4.0, 4.0],
+            [4.0, 4.0, 4.0],
+            [4.0, 4.0, 0.0],
+            [0.0, 4.0, 0.0],
+        ];
+        let front_shade = SkinViewer::compute_shade(&front);
+        let bottom_shade = SkinViewer::compute_shade(&bottom);
+        assert!(front_shade > bottom_shade);
+        assert!(front_shade <= 1.0);
+        assert!(bottom_shade >= 0.75);
     }
 }

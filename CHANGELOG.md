@@ -1,3 +1,72 @@
+# MONORYX 1.7.0
+
+Aether flagship default theme, dark and light themes with custom accents, dynamic system and custom font loading, optional Studio UI and Icon Rail navigation, on-screen What's New changelog reader, Custom Software import, 1-click instance folder access, and workflow upgrades across Home, Library, Worlds, and Logs.
+
+> See [INSTALLATION.md](INSTALLATION.md) for platform setup guides and [wiki/Home.md](wiki/Home.md) for launcher documentation.
+
+## New Themes & Interface Preview
+
+| Aether Theme (Studio UI) | Paper Light Theme |
+| :---: | :---: |
+| ![Aether Theme Studio UI](https://raw.githubusercontent.com/DemonZ-Development/Monoryx/v1.7.0/assets/screenshots/studio-home-aether.png) | ![Paper Light Theme](https://raw.githubusercontent.com/DemonZ-Development/Monoryx/v1.7.0/assets/screenshots/home-paper-light.png) |
+
+| Frost Light Theme | Emerald Theme & Icon Rail |
+| :---: | :---: |
+| ![Frost Light Theme](https://raw.githubusercontent.com/DemonZ-Development/Monoryx/v1.7.0/assets/screenshots/home-frost-light.png) | ![Emerald Theme Icon Rail](https://raw.githubusercontent.com/DemonZ-Development/Monoryx/v1.7.0/assets/screenshots/rail-home-emerald.png) |
+
+| Dedicated Servers Page | Interactive Spotlight Tour |
+| :---: | :---: |
+| ![Dedicated Servers Page](https://raw.githubusercontent.com/DemonZ-Development/Monoryx/v1.7.0/assets/screenshots/servers-aether.png) | ![Interactive Spotlight Tour](https://raw.githubusercontent.com/DemonZ-Development/Monoryx/v1.7.0/assets/screenshots/tour-home-aether.png) |
+
+## Themes, Colors & Typography
+
+- **Aether Default Theme:** Deep obsidian-slate surfaces paired with an indigo-blue accent now serve as the default theme for fresh installations. Existing saved themes remain untouched, and Halloween stays selectable in Settings.
+- **Expanded Dark & Light Themes:** Added Obsidian, Emerald, Crimson, and Nord dark themes alongside Paper Light and Frost Light themes. Every page, shell chrome bar, modal, and markdown view adapts dynamically to light and dark palettes.
+- **Custom Accent Color & Theme Share Codes:** Pick curated accent swatches or any custom RGB accent in Settings -> Appearance. Button foreground text automatically computes WCAG contrast so labels remain legible. Copy or paste portable `MXY1:...` theme share codes to share your exact theme, custom accent, UI style, layout, density, and font scale with friends.
+- **Theme-Dynamic Window & Desktop Icon:** Changing your theme or custom accent tints MONORYX's live window and taskbar icon immediately and refreshes the Windows Desktop and Start Menu shortcut icon to match.
+- **Dynamic Fonts & Text Scaling:** Switch between curated font presets, search and load installed OS system fonts, or import custom `.ttf` and `.otf` files into the launcher `fonts/` directory. Adjust UI text scale between 85% and 130% with a live preview card while preserving CJK fallback coverage.
+
+## Optional Studio UI & Icon Rail Layout
+
+- **Studio UI Mode:** Opt into Studio style under Settings -> Appearance (or via `/studio`) for a full-bleed Home hero banner driven by your instance screenshots, rounded surfaces, and subtle top sheen borders. Classic UI remains the default.
+- **Icon Rail Navigation:** Added a third navigation layout (`Icon Rail`) that collapses to a narrow 64px vertical bar and expands on demand, alongside Top Bar and Sidebar.
+- **Layout Density:** Choose between Comfortable and Compact padding across cards and pages.
+
+## On-Screen Changelog & Update Reader
+
+- **What's New Screen:** Upgrading MONORYX now opens an on-screen release notes modal once per version with full Markdown formatting, a version history switcher, and quick links to new appearance settings.
+- **Update Notifications:** Available updates display a dismissible floating card with a direct Read Changelog action, plus a Read Changelog button in the top update banner, About page, version badge, and `/changelog` command.
+
+## Custom Software & 1-Click File Manager Access
+
+- **Custom Software Instances:** Added a `Custom Software` option in the New Instance wizard and Edit Instance dialog. Attach custom Minecraft version `.json` profiles (including local-only libraries) and prepend custom `.jar` files from `<instance>/custom-libs/` directly to the launch classpath.
+- **1-Click Open Folder & Subfolder Menu:** Added an Open Folder split button with direct jumps to `mods/`, `resourcepacks/`, `shaderpacks/`, `saves/`, `config/`, `logs/`, and `screenshots/` on Home, Instances, Library, Worlds, Edit Instance, and `Ctrl+O`.
+- **Drag-and-Drop Installer:** Drop `.jar` mods, `.zip` shaders, resource packs, or instance exports, `.mrpack` modpacks, custom `.json` version profiles, or `.ttf`/`.otf` fonts directly onto the launcher window.
+
+## Onboarding, Interactive Spotlight Tour & Memory Footprint
+
+- **Redesigned Theme-Adaptive Onboarding:** Replaced the legacy static onboarding backdrop with a lightweight procedural theme-aware canvas, live Theme and Classic/Studio preview pickers on Step 1, and a live deterministic companion preview during account setup.
+- **Interactive Spotlight Blur Tutorial with Curved Pointer Arrows:** On first launch after onboarding (and replayable anytime via `/tour` or Settings -> Launcher), a cute companion chosen deterministically from your username greets you personally, introduces its squad, and highlights key controls across Home, Instances, Discover, Skins, Worlds & Files, and Settings. Spotlight steps blur everything outside the highlighted control and draw a curved pointer arrow straight to it, while whole-screen overviews stay crisp and unblurred. Skip anytime via `Skip` or `Esc`.
+- **Lower Memory Usage:** Switched CJK fallback fonts to on-demand per-script loading, removed the embedded onboarding JPEG texture, tightened thumbnail decode and LRU cache budgets, bounded worker thread pools, and added Windows working-set trimming on cache eviction and game launch without removing any features.
+- **3D Skin Viewer & Home Layout Fixes:** Fixed Slim (3px) vs. Classic (4px) auto-detection on local skin imports, added per-part/layer depth sorting, directional studio shading, subpixel UV clamping, empty left-limb mirroring for partial 64x64 skins, repaired bundled `steve.png` 4px arm UVs, and fixed overlapping instance list rows on Home.
+
+## Multiplayer, Playtime, Export & Quality of Life
+
+- **Dedicated Servers Page, Live Server Ping & Per-Server Playtime:** Added a top-level **Servers** page (right below Instances in navigation and via `/servers`) plus a **Quick Join** bar on Home. Reads each instance's `servers.dat` automatically with live Minecraft Server List Ping status (latency, player counts, version, MOTD, decoded icons), tracks per-server playtime automatically, and launches straight into servers via `--quickPlayMultiplayer` (1.20+) or `--server`/`--port` on older versions.
+- **Upgraded World Importer:** **Import world** now supports both folders (including nested extracted map folders and multi-world `saves/` folders) and `.zip` world archives (skipping `session.lock` and `__MACOSX/`, and falling back to `level.dat_old` when needed), plus direct drag-and-drop of world folders and world `.zip` files onto MONORYX.
+- **Per-Instance Session History Sparkline:** Displays a recent sessions sparkline bar chart and last played world/server right on the Home card.
+- **Quick Play Singleplayer (1.20+):** Launch directly into singleplayer worlds from Worlds & Files using Minecraft's `--quickPlaySingleplayer` flag.
+- **Modpack Export to `.mrpack`:** Export any instance directly to a Modrinth v1 `.mrpack` archive (`modrinth.index.json` + `overrides/`) from **Edit Instance**.
+- **One-Click Screenshot Copy to Clipboard:** Copy screenshots straight to your OS clipboard from Home's Latest Screenshot card, the Screenshots gallery, or the full Screenshot viewer.
+- **Smart Crash Auto-Fix Suggestions:** Crash diagnostics now surface 1-click recovery actions directly inside the crash dialog, including searching missing dependency mods in Discover, raising instance RAM after an out-of-memory error, switching to Automatic Java, toggling Eco Mode, and repairing game files.
+- **Rich Discord Presence Enabled by Default:** Discord Rich Presence now activates by default on fresh installs and upgrades to v1.7.0, displaying active launcher page status, instance version and loader, mod count, allocated memory, Eco Mode status, and playtime summary.
+- **Custom Instance Icons & Pinned Favorites:** Set a custom `.png`/`.jpg` icon for any instance and pin favorite instances to the top of Home, Instances, and navigation pickers.
+- **1-Click Performance Pack:** Install Sodium, Lithium, and Iris Shaders from Modrinth in one click on Fabric and NeoForge instances in Library.
+- **Enhanced Logs & Shortcuts Guide:** Filter live logs by severity (`All`, `Info`, `Warn`, `Error`), search output, toggle auto-scroll, and press `Ctrl+/` to open the Keyboard Shortcuts reference.
+- **Stability-First Dependencies:** Refreshed compatible crate patch releases while keeping `eframe`/`egui 0.32`, `keyring 3.6`, and `reqwest 0.12` locked to preserve saved credentials and cross-platform stability.
+
+---
+
 # MONORYX 1.6.2
 
 Direct in-launcher Discover navigation for CustomSkinLoader installation and macOS application bundle packaging fixes.

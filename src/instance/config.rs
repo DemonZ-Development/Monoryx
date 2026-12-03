@@ -9,6 +9,7 @@ pub enum LoaderKind {
     Quilt,
     Neoforge,
     Forge,
+    Custom,
 }
 
 impl LoaderKind {
@@ -20,6 +21,7 @@ impl LoaderKind {
             Self::Quilt => "quilt",
             Self::Neoforge => "neoforge",
             Self::Forge => "forge",
+            Self::Custom => "custom",
         }
     }
 
@@ -31,6 +33,7 @@ impl LoaderKind {
             Self::Quilt => "Quilt",
             Self::Neoforge => "NeoForge",
             Self::Forge => "Forge",
+            Self::Custom => "Custom",
         }
     }
 
@@ -41,18 +44,20 @@ impl LoaderKind {
             "quilt" => Self::Quilt,
             "neoforge" | "neo-forge" => Self::Neoforge,
             "forge" => Self::Forge,
+            "custom" => Self::Custom,
             _ => Self::Vanilla,
         }
     }
 
     #[must_use]
-    pub const fn all() -> [Self; 5] {
+    pub const fn all() -> [Self; 6] {
         [
             Self::Vanilla,
             Self::Fabric,
             Self::Quilt,
             Self::Neoforge,
             Self::Forge,
+            Self::Custom,
         ]
     }
 }
@@ -64,6 +69,14 @@ pub enum JavaMode {
     Automatic,
     System,
     Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaySession {
+    pub started_at: String,
+    pub duration_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +121,18 @@ pub struct InstanceConfig {
     pub boost_mode: Option<bool>,
     #[serde(default)]
     pub appcds_pending: bool,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub custom_software_label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub custom_version_json: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_extra_jars: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub server_playtime_secs: std::collections::BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_sessions: Vec<PlaySession>,
 }
 
 fn default_min() -> u64 {
@@ -148,6 +173,58 @@ impl InstanceConfig {
             play_time_secs: 0,
             boost_mode: None,
             appcds_pending: false,
+            pinned: false,
+            custom_software_label: String::new(),
+            custom_version_json: String::new(),
+            custom_extra_jars: Vec::new(),
+            server_playtime_secs: std::collections::BTreeMap::new(),
+            recent_sessions: Vec::new(),
+        }
+    }
+
+    pub fn record_session(
+        &mut self,
+        started_at: String,
+        duration_secs: u64,
+        target: Option<String>,
+    ) {
+        if duration_secs == 0 {
+            return;
+        }
+        self.recent_sessions.push(PlaySession {
+            started_at,
+            duration_secs,
+            target,
+        });
+        if self.recent_sessions.len() > 14 {
+            let drain_count = self.recent_sessions.len() - 14;
+            self.recent_sessions.drain(..drain_count);
+        }
+    }
+
+    pub fn record_server_playtime(&mut self, address: &str, secs: u64) {
+        if secs == 0 {
+            return;
+        }
+        let key = crate::instance::servers::normalize_server_address(address);
+        if key.is_empty() {
+            return;
+        }
+        *self.server_playtime_secs.entry(key).or_insert(0) += secs;
+    }
+
+    #[must_use]
+    pub fn server_playtime(&self, address: &str) -> u64 {
+        let key = crate::instance::servers::normalize_server_address(address);
+        self.server_playtime_secs.get(&key).copied().unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn loader_badge(&self) -> &str {
+        if self.loader == LoaderKind::Custom && !self.custom_software_label.trim().is_empty() {
+            self.custom_software_label.trim()
+        } else {
+            self.loader.display_name()
         }
     }
 

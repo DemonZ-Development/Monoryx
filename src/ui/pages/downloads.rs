@@ -1,9 +1,9 @@
 use crate::app::state::AppState;
 use crate::ui::components::{card_frame, empty_state, page_header, progress_row, ProgressDetail};
-use crate::ui::theme::{TEXT, TEXT2};
 use egui::RichText;
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = crate::ui::theme::palette(ui.ctx());
     page_header(
         ui,
         "Downloads",
@@ -12,7 +12,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
     for op in state.operations.clone().into_values() {
         card_frame(ui, |ui| {
             crate::ui::components::activity_indicator(ui, &op.label);
-            ui.label(RichText::new(&op.phase).size(11.0).color(TEXT2));
+            ui.label(RichText::new(&op.phase).size(11.0).color(p.text2));
             progress_row(ui, op.fraction(), Some(ProgressDetail::default()));
         });
         ui.add_space(4.0);
@@ -54,7 +54,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 _ => "",
             };
             if !state_icon.is_empty() {
-                ui.label(RichText::new(state_icon).size(11.0).color(TEXT2));
+                ui.label(RichText::new(state_icon).size(11.0).color(p.text2));
             }
         });
         ui.add_space(4.0);
@@ -81,7 +81,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         .collect();
     if !history.is_empty() {
         ui.add_space(8.0);
-        ui.label(RichText::new("History").strong().color(TEXT));
+        ui.label(RichText::new("History").strong().color(p.text));
         for h in history {
             card_frame(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -90,7 +90,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     } else {
                         crate::ui::components::badge(ui, "Failed");
                     }
-                    ui.label(RichText::new(&h.label).size(12.0).color(TEXT));
+                    ui.label(RichText::new(&h.label).size(12.0).color(p.text));
                 });
                 if h.state == "failed" {
                     ui.horizontal_wrapped(|ui| {
@@ -105,7 +105,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     });
                 }
                 if !h.message.is_empty() {
-                    ui.label(RichText::new(&h.message).size(11.0).color(TEXT2));
+                    ui.label(RichText::new(&h.message).size(11.0).color(p.text2));
                 }
             });
         }

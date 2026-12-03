@@ -1,10 +1,13 @@
 use crate::app::state::AppState;
-use crate::config::{CloseAction, GpuPreference, ThemeKind, UiLayout};
-use crate::ui::components::{
-    badge, badge_accent, badge_boost, card_frame, field_label, page_header, tab_button,
+use crate::config::{
+    CloseAction, FontChoice, GpuPreference, ThemeKind, UiDensity, UiLayout, UiStyle,
 };
-use crate::ui::theme::{Palette, DANGER, INFO, MUTED, OK, TEXT, TEXT2, WARNING};
-use egui::{CornerRadius, RichText, Stroke};
+use crate::ui::components::{
+    badge, badge_accent, badge_boost, card_frame, field_label, page_header, pill_tab_button,
+    tab_button,
+};
+use crate::ui::theme::{palette, Palette};
+use egui::{Color32, CornerRadius, RichText, Stroke};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
@@ -14,6 +17,12 @@ enum SettingsTab {
     Runtime,
     Discord,
     About,
+}
+
+pub(crate) fn select_appearance_tab(ctx: &egui::Context) {
+    ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new("settings-tab"), SettingsTab::Appearance);
+    });
 }
 
 #[cfg(test)]
@@ -42,7 +51,15 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
     for row in tabs.chunks(columns) {
         ui.horizontal(|ui| {
             for &(value, label) in row {
-                if tab_button(ui, label, tab == value).clicked() {
+                let btn = tab_button(ui, label, tab == value);
+                if value == SettingsTab::Appearance {
+                    crate::ui::tour::register_anchor(
+                        ui.ctx(),
+                        crate::ui::tour::TourAnchor::SettingsAppearance,
+                        btn.rect,
+                    );
+                }
+                if btn.clicked() {
                     tab = value;
                 }
             }
@@ -74,6 +91,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 })
         });
     ui.add_space(8.0);
+    let p = palette(ui.ctx());
     ui.label(
         RichText::new(if pending {
             "Some text edits have not been applied yet."
@@ -81,18 +99,19 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
             "Preferences save automatically. Text fields with Apply buttons save when you apply them."
         })
         .size(11.0)
-        .color(MUTED),
+        .color(p.muted),
     );
 }
 
 fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("Launcher Updates")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             badge(ui, &format!("v{}", env!("CARGO_PKG_VERSION")));
         });
@@ -100,7 +119,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
         ui.label(
             RichText::new("Check for a newer version of MONORYX.")
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
 
         ui.add_space(6.0);
@@ -115,6 +134,15 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
         }
         if ui
             .checkbox(
+                &mut state.config.show_changelog_on_update,
+                "Show What's New changelog screen after updates",
+            )
+            .changed()
+        {
+            save_settings(state, "Changelog notification preference saved".to_string());
+        }
+        if ui
+            .checkbox(
                 &mut state.config.auto_check_instance_updates,
                 "Automatically check packages and loaders for updates",
             )
@@ -124,12 +152,12 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
         }
         ui.add(egui::Label::new(
             RichText::new("Checks the selected instance on startup and every 30 minutes. Only updates for its Minecraft version and loader are offered; you choose when to install.")
-                .size(11.0).color(MUTED),
+                .size(11.0).color(p.muted),
         ).wrap());
 
         ui.add_space(8.0);
         let is_checking = state.launcher_update_loading;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(!is_checking, |ui| {
                 if crate::ui::components::primary_button(
                     ui,
@@ -144,12 +172,15 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                     state.check_launcher_update();
                 }
             });
+            if crate::ui::components::secondary_button(ui, "Read What's New").clicked() {
+                crate::ui::changelog::open_whats_new(state);
+            }
             if is_checking {
                 ui.spinner();
                 ui.label(
                     RichText::new("Checking for updates...")
                         .size(12.5)
-                        .color(TEXT2),
+                        .color(p.text2),
                 );
             }
         });
@@ -159,7 +190,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
             ui.label(
                 RichText::new(format!("Update check error: {err}"))
                     .size(12.5)
-                    .color(DANGER),
+                    .color(p.danger),
             );
         }
 
@@ -168,11 +199,8 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
             if update.has_update {
                 let banner_corner = CornerRadius::same(8);
                 egui::Frame::new()
-                    .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                    .stroke(Stroke::new(
-                        1.0_f32,
-                        crate::ui::theme::palette(ui.ctx()).border,
-                    ))
+                    .fill(p.elevated2)
+                    .stroke(Stroke::new(1.0_f32, p.border))
                     .corner_radius(banner_corner)
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
@@ -184,10 +212,10 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                                 ))
                                 .strong()
                                 .size(14.0)
-                                .color(crate::ui::theme::INFO),
+                                .color(p.info),
                             );
                             if let Some(pub_date) = &update.published_at {
-                                ui.label(RichText::new(pub_date).size(11.0).color(MUTED));
+                                ui.label(RichText::new(pub_date).size(11.0).color(p.muted));
                             }
                         });
 
@@ -196,18 +224,20 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                             RichText::new("Release Notes:")
                                 .size(11.5)
                                 .strong()
-                                .color(TEXT),
+                                .color(p.text),
                         );
                         egui::ScrollArea::vertical()
                             .max_height(120.0)
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new(&update.release_notes).size(11.5).color(TEXT2),
+                                    RichText::new(&update.release_notes)
+                                        .size(11.5)
+                                        .color(p.text2),
                                 );
                             });
 
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             #[cfg(target_os = "windows")]
                             if let Some(path) = state.launcher_update_downloaded.clone() {
                                 if crate::ui::components::primary_button(
@@ -242,6 +272,11 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                                     let _ = open::that(_dl);
                                 }
                             }
+                            if crate::ui::components::secondary_button(ui, "Read Full Changelog")
+                                .clicked()
+                            {
+                                crate::ui::changelog::open_available_update(state);
+                            }
                             if crate::ui::components::secondary_button(ui, "Official Website")
                                 .clicked()
                             {
@@ -256,11 +291,13 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                             );
                         }
                         if let Some(error) = &state.launcher_update_download_error {
-                            ui.colored_label(DANGER, error);
+                            ui.colored_label(p.danger, error);
                         }
                     });
             } else if !state.launcher_update_loading && state.launcher_update_error.is_none() {
-                ui.label(RichText::new("You are running the latest version of MONORYX.").color(OK));
+                ui.label(
+                    RichText::new("You are running the latest version of MONORYX.").color(p.ok),
+                );
             }
         }
     });
@@ -272,12 +309,12 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
             RichText::new("Launch Behavior & Window")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new("Control launcher window visibility and behavior when Minecraft runs.")
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
         ui.add_space(10.0);
 
@@ -287,7 +324,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
             .min_col_width(130.0)
             .max_col_width((ui.available_width() - 170.0).max(170.0))
             .show(ui, |ui| {
-                ui.label(RichText::new("When game starts").color(TEXT2));
+                ui.label(RichText::new("When game starts").color(p.text2));
                 ui.vertical(|ui| {
                     egui::ComboBox::from_id_salt("close-action")
                         .selected_text(state.config.close_action.as_str())
@@ -312,7 +349,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                         egui::Label::new(
                             RichText::new("Hide restores the launcher when Minecraft exits.")
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(p.muted),
                         )
                         .wrap(),
                     );
@@ -320,7 +357,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 ui.end_row();
 
                 if !state.config.start_maximized {
-                    ui.label(RichText::new("Windowed size").color(TEXT2));
+                    ui.label(RichText::new("Windowed size").color(p.text2));
                     ui.horizontal_wrapped(|ui| {
                         ui.add(
                             egui::DragValue::new(&mut state.config.window_width)
@@ -353,14 +390,14 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                     ui.end_row();
                 }
 
-                ui.label(RichText::new("Parallel downloads").color(TEXT2));
+                ui.label(RichText::new("Parallel downloads").color(p.text2));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::DragValue::new(&mut state.config.parallel_downloads)
                             .range(1..=16)
                             .speed(1),
                     );
-                    ui.label(RichText::new("threads").size(12.0).color(MUTED));
+                    ui.label(RichText::new("threads").size(12.0).color(p.muted));
                 });
                 ui.end_row();
             });
@@ -414,7 +451,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                     RichText::new("Cache & storage")
                         .size(16.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 badge_accent(ui, "Image cache");
             });
@@ -424,7 +461,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                     "Thumbnail caches are limited and cleared when you leave their pages.",
                 )
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
             );
 
             ui.add_space(8.0);
@@ -434,7 +471,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                         "Cached thumbnail textures: {}",
                         state.thumbnails.len()
                     ))
-                    .color(TEXT),
+                    .color(p.text),
                 );
                 if crate::ui::components::secondary_button(ui, "Clear image cache").clicked() {
                     let count = state.thumbnails.len();
@@ -447,7 +484,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
             ui.label(
                 RichText::new("Hide the launcher while Minecraft runs to reduce rendering work.")
                     .size(11.5)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         });
     });
@@ -465,7 +502,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 RichText::new("CurseForge Integration")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             if state.config.curseforge.has_custom_key() {
                 badge_accent(ui, "Custom Key");
@@ -481,12 +518,16 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 "Search, browse, and install mods, resource packs, and shaders directly from CurseForge.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         ui.add_space(8.0);
         field_label(ui, "Custom API Key (Optional)");
-        ui.label(RichText::new("Apply connection changes below to save them.").size(11.0).color(MUTED));
+        ui.label(
+            RichText::new("Apply connection changes below to save them.")
+                .size(11.0)
+                .color(p.muted),
+        );
         let mut key = connection.api_key.clone();
         let resp = ui.add(
             egui::TextEdit::singleline(&mut key)
@@ -503,7 +544,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
             egui::Label::new(
                 RichText::new("By default, MONORYX connects through our official server. You can optionally enter your own developer key.")
                     .size(11.0)
-                    .color(MUTED),
+                    .color(p.muted),
             )
             .wrap(),
         );
@@ -526,7 +567,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 egui::Label::new(
                     RichText::new("If you host your own Cloudflare Worker proxy, enter its URL here. Leave empty to use the default official server. HTTPS is required.")
                         .size(11.0)
-                        .color(MUTED),
+                        .color(p.muted),
                 )
                 .wrap(),
             );
@@ -539,7 +580,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                     egui::Label::new(
                         RichText::new("Your custom API key will not be sent to this third-party endpoint, so it will be ignored. Clear the key field to remove it from MONORYX's credential store.")
                             .size(11.5)
-                            .color(WARNING),
+                            .color(p.warning),
                     )
                     .wrap(),
                 );
@@ -582,7 +623,7 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 RichText::new("Setup & Onboarding")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             badge_accent(ui, "Wizard");
         });
@@ -592,60 +633,105 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 "Review the initial setup screens, configure offline or Microsoft accounts, and reset defaults.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         ui.add_space(8.0);
-        if crate::ui::components::secondary_button(ui, "Replay Onboarding Tour").clicked() {
-            state.replay_onboarding();
-            crate::ui::pages::onboarding::reset_background(ctx);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-            #[cfg(target_os = "windows")]
-            crate::utils::system::ensure_window_positioned(true, false);
-        }
+        ui.horizontal_wrapped(|ui| {
+            if crate::ui::components::secondary_button(ui, "Replay Onboarding Wizard").clicked() {
+                state.replay_onboarding();
+                crate::ui::pages::onboarding::reset_background(ctx);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                #[cfg(target_os = "windows")]
+                crate::utils::system::ensure_window_positioned(true, false);
+            }
+            if crate::ui::components::secondary_button(ui, "Start Guided Avatar Tour").clicked() {
+                state.start_tour();
+            }
+        });
     });
 }
 
+fn apply_live_appearance(state: &AppState, ctx: &egui::Context) {
+    crate::ui::theme::apply_appearance(
+        ctx,
+        state.config.theme,
+        state.config.custom_accent,
+        state.config.ui_style,
+        state.config.ui_density,
+        &state.config.font,
+        state.config.font_scale,
+        &state.paths.fonts_dir(),
+    );
+}
+
 fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
-    let previous = state.config.theme;
-    let previous_layout = state.config.ui_layout;
+    let p = palette(ctx);
+    let prev_theme = state.config.theme;
+    let prev_accent = state.config.custom_accent;
+    let prev_layout = state.config.ui_layout;
+    let prev_style = state.config.ui_style;
+    let prev_density = state.config.ui_density;
+    let prev_font = state.config.font.clone();
+    let prev_scale = state.config.font_scale;
+
     card_frame(ui, |ui| {
-        ui.label(RichText::new("Theme").size(16.0).strong().color(TEXT));
-        ui.label(RichText::new("Choose a launcher color palette.").color(TEXT2));
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Interface Style & Density")
+                    .size(16.0)
+                    .strong()
+                    .color(p.text),
+            );
+            badge_accent(ui, "Optional UI");
+        });
+        ui.label(
+            RichText::new("Switch between Classic MONORYX and the new Studio UI anytime.")
+                .size(12.0)
+                .color(p.text2),
+        );
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            for theme in ThemeKind::all() {
-                let selected = state.config.theme == theme;
-                if theme_card(ui, theme, selected).clicked() {
-                    state.config.theme = theme;
+            for style in UiStyle::all() {
+                let selected = state.config.ui_style == style;
+                if style_card(ui, p, style, selected)
+                    .on_hover_text(style.hint())
+                    .clicked()
+                {
+                    state.config.ui_style = style;
+                }
+            }
+        });
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Layout density").size(12.5).color(p.text2));
+            for density in UiDensity::all() {
+                if pill_tab_button(ui, density.label(), state.config.ui_density == density)
+                    .on_hover_text(density.hint())
+                    .clicked()
+                {
+                    state.config.ui_density = density;
                 }
             }
         });
     });
-    if state.config.theme != previous {
-        crate::ui::theme::apply_selected_theme(ctx, state.config.theme);
-        save_settings(
-            state,
-            format!("{} theme selected", state.config.theme.label()),
-        );
-    }
+
+    ui.add_space(10.0);
 
     card_frame(ui, |ui| {
         ui.label(
-            RichText::new("Navigation layout")
+            RichText::new("Navigation Layout")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
-            RichText::new(
-                "The top bar is the new default — switch to the classic sidebar anytime.",
-            )
-            .color(TEXT2),
+            RichText::new("Choose between the top bar, full sidebar, or collapsible icon rail.")
+                .size(12.0)
+                .color(p.text2),
         );
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            let p = crate::ui::theme::palette(ui.ctx());
             for layout in UiLayout::all() {
                 let selected = state.config.ui_layout == layout;
                 if layout_card(ui, p, layout, selected)
@@ -657,7 +743,317 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
             }
         });
     });
-    if state.config.ui_layout != previous_layout {
+
+    ui.add_space(10.0);
+
+    card_frame(ui, |ui| {
+        ui.label(
+            RichText::new("Color Themes")
+                .size(16.0)
+                .strong()
+                .color(p.text),
+        );
+        ui.label(
+            RichText::new(
+                "Aether is the new flagship default. All dark and light themes remain selectable.",
+            )
+            .size(12.0)
+            .color(p.text2),
+        );
+        ui.add_space(10.0);
+        field_label(ui, "DARK THEMES");
+        ui.horizontal_wrapped(|ui| {
+            for theme in ThemeKind::dark_themes() {
+                let selected = state.config.theme == theme;
+                if theme_card(ui, theme, selected).clicked() {
+                    state.config.theme = theme;
+                }
+            }
+        });
+        ui.add_space(12.0);
+        field_label(ui, "LIGHT THEMES");
+        ui.horizontal_wrapped(|ui| {
+            for theme in ThemeKind::light_themes() {
+                let selected = state.config.theme == theme;
+                if theme_card(ui, theme, selected).clicked() {
+                    state.config.theme = theme;
+                }
+            }
+        });
+
+        ui.add_space(14.0);
+        field_label(ui, "CUSTOM ACCENT COLOR");
+        ui.horizontal_wrapped(|ui| {
+            for &(name, rgb) in crate::ui::theme::accent_presets() {
+                let active = state.config.custom_accent == Some(rgb);
+                let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                let (rect, resp) =
+                    ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(13), color);
+                if active || resp.hovered() {
+                    ui.painter().rect_stroke(
+                        rect.expand(2.0),
+                        CornerRadius::same(15),
+                        Stroke::new(2.0_f32, p.text),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if resp.on_hover_text(name).clicked() {
+                    state.config.custom_accent = Some(rgb);
+                }
+            }
+            ui.add_space(6.0);
+            let mut rgb =
+                state
+                    .config
+                    .custom_accent
+                    .unwrap_or([p.accent.r(), p.accent.g(), p.accent.b()]);
+            if ui.color_edit_button_srgb(&mut rgb).changed() {
+                state.config.custom_accent = Some(rgb);
+            }
+            if state.config.custom_accent.is_some()
+                && crate::ui::components::secondary_button(ui, "Reset accent").clicked()
+            {
+                state.config.custom_accent = None;
+            }
+        });
+
+        ui.add_space(14.0);
+        field_label(ui, "SHARE APPEARANCE PRESET");
+        ui.label(
+            RichText::new("Copy a compact MXY1 share code for your theme, style, layout, accent, and scale, or paste one from a friend.")
+                .size(11.5)
+                .color(p.text2),
+        );
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if crate::ui::components::secondary_button(ui, "Copy share code").clicked() {
+                let code =
+                    crate::ui::theme::encode_share_code(&crate::ui::theme::ThemeShareBundle {
+                        theme: state.config.theme,
+                        ui_style: state.config.ui_style,
+                        ui_layout: state.config.ui_layout,
+                        ui_density: state.config.ui_density,
+                        custom_accent: state.config.custom_accent,
+                        font: state.config.font.clone(),
+                        font_scale: state.config.font_scale,
+                    });
+                ctx.copy_text(code);
+                state.notify("Theme share code copied to clipboard!");
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut state.theme_share_input)
+                    .desired_width(240.0)
+                    .hint_text("Paste MXY1:... share code"),
+            );
+            if crate::ui::components::primary_button(ui, "Apply code").clicked() {
+                match crate::ui::theme::decode_share_code(&state.theme_share_input) {
+                    Ok(bundle) => {
+                        state.config.theme = bundle.theme;
+                        state.config.ui_style = bundle.ui_style;
+                        state.config.ui_layout = bundle.ui_layout;
+                        state.config.ui_density = bundle.ui_density;
+                        state.config.custom_accent = bundle.custom_accent;
+                        state.config.font = bundle.font;
+                        state.config.font_scale = bundle.font_scale;
+                        state.theme_share_input.clear();
+                        state.notify("Theme preset applied!");
+                    }
+                    Err(err) => state.fail(err),
+                }
+            }
+        });
+    });
+
+    ui.add_space(10.0);
+
+    card_frame(ui, |ui| {
+        ui.label(
+            RichText::new("Typography & Fonts")
+                .size(16.0)
+                .strong()
+                .color(p.text),
+        );
+        ui.label(
+            RichText::new("Pick a preset typeface, choose an installed OS font, or import your own .ttf / .otf file.")
+                .size(12.0)
+                .color(p.text2),
+        );
+        ui.add_space(10.0);
+        field_label(ui, "FONT PRESETS");
+        ui.horizontal_wrapped(|ui| {
+            for preset in FontChoice::presets() {
+                let active = state.config.font == preset;
+                if pill_tab_button(ui, &preset.label(), active).clicked() {
+                    state.config.font = preset;
+                }
+            }
+        });
+
+        ui.add_space(12.0);
+        field_label(ui, "INSTALLED SYSTEM FONTS");
+        let system_fonts = crate::ui::fonts::list_system_fonts();
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut state.custom_font_search)
+                    .desired_width(180.0)
+                    .hint_text("Filter system fonts..."),
+            );
+            let current_sys = match &state.config.font {
+                FontChoice::SystemFamily(name) => name.as_str(),
+                _ => "Choose system font...",
+            };
+            let filter_q = state.custom_font_search.trim().to_ascii_lowercase();
+            egui::ComboBox::from_id_salt("settings-system-font-picker")
+                .width(220.0)
+                .selected_text(current_sys)
+                .show_ui(ui, |ui| {
+                    for entry in system_fonts.iter().filter(|entry| {
+                        filter_q.is_empty() || entry.name.to_ascii_lowercase().contains(&filter_q)
+                    }) {
+                        let selected = matches!(
+                            &state.config.font,
+                            FontChoice::SystemFamily(n) if n == &entry.name
+                        );
+                        if ui.selectable_label(selected, &entry.name).clicked() {
+                            state.config.font = FontChoice::SystemFamily(entry.name.clone());
+                        }
+                    }
+                });
+        });
+
+        ui.add_space(12.0);
+        field_label(ui, "CUSTOM FONTS (.TTF / .OTF)");
+        let fonts_dir = state.paths.fonts_dir();
+        ui.horizontal_wrapped(|ui| {
+            if crate::ui::components::secondary_button(ui, "Import .ttf / .otf...").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Font file", &["ttf", "otf"])
+                    .pick_file()
+                {
+                    match crate::ui::fonts::import_custom_font(&path, &fonts_dir) {
+                        Ok(file_name) => {
+                            state.config.font = FontChoice::CustomFile(file_name.clone());
+                            state.notify(format!("Imported font {file_name}"));
+                        }
+                        Err(err) => state.fail(err),
+                    }
+                }
+            }
+            if crate::ui::components::secondary_button(ui, "Open fonts folder").clicked() {
+                let _ = std::fs::create_dir_all(&fonts_dir);
+                let _ = open::that(&fonts_dir);
+            }
+        });
+        let custom_fonts = crate::ui::fonts::list_custom_fonts(&fonts_dir);
+        if !custom_fonts.is_empty() {
+            ui.add_space(6.0);
+            let mut delete_font: Option<String> = None;
+            for file in custom_fonts {
+                let active = matches!(&state.config.font, FontChoice::CustomFile(f) if f == &file);
+                ui.horizontal(|ui| {
+                    if pill_tab_button(ui, &file, active).clicked() {
+                        state.config.font = FontChoice::CustomFile(file.clone());
+                    }
+                    if ui.small_button("Delete").clicked() {
+                        delete_font = Some(file);
+                    }
+                });
+            }
+            if let Some(file) = delete_font {
+                if let Err(err) = crate::ui::fonts::delete_custom_font(&file, &fonts_dir) {
+                    state.fail(err);
+                } else {
+                    if matches!(&state.config.font, FontChoice::CustomFile(f) if f == &file) {
+                        state.config.font = FontChoice::Default;
+                    }
+                    state.notify(format!("Removed font {file}"));
+                }
+            }
+        }
+
+        ui.add_space(12.0);
+        field_label(ui, "TEXT SIZE SCALE");
+        ui.horizontal_wrapped(|ui| {
+            let mut pct = (state.config.font_scale * 100.0).round();
+            if ui
+                .add(
+                    egui::Slider::new(&mut pct, 85.0..=130.0)
+                        .step_by(5.0)
+                        .suffix("%"),
+                )
+                .changed()
+            {
+                state.config.font_scale = crate::ui::fonts::clamp_font_scale(pct / 100.0);
+            }
+            for preset_pct in [90.0_f32, 100.0, 115.0, 125.0] {
+                let scale = preset_pct / 100.0;
+                let active = (state.config.font_scale - scale).abs() < 0.01;
+                if pill_tab_button(ui, &format!("{}%", preset_pct as u32), active).clicked() {
+                    state.config.font_scale = scale;
+                }
+            }
+            if (state.config.font_scale - 1.0).abs() >= 0.01
+                && crate::ui::components::secondary_button(ui, "Reset").clicked()
+            {
+                state.config.font_scale = 1.0;
+            }
+        });
+
+        ui.add_space(10.0);
+        egui::Frame::new()
+            .fill(p.elevated2)
+            .stroke(Stroke::new(1.0_f32, p.border))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Live Typography Preview")
+                        .size(15.0)
+                        .strong()
+                        .color(p.text),
+                );
+                ui.label(
+                    RichText::new(
+                        "The quick brown fox jumps over 1.21.4 Fabric & NeoForge instances.",
+                    )
+                    .size(12.5)
+                    .color(p.text2),
+                );
+                ui.label(
+                    RichText::new("java -Xms1024M -Xmx4096M -XX:+UseG1GC")
+                        .monospace()
+                        .size(11.5)
+                        .color(p.accent),
+                );
+            });
+    });
+
+    let appearance_changed = state.config.theme != prev_theme
+        || state.config.custom_accent != prev_accent
+        || state.config.ui_style != prev_style
+        || state.config.ui_density != prev_density
+        || state.config.font != prev_font
+        || (state.config.font_scale - prev_scale).abs() > 0.001;
+
+    if appearance_changed {
+        apply_live_appearance(state, ctx);
+        let msg = if state.config.theme != prev_theme {
+            format!("{} theme selected", state.config.theme.label())
+        } else if state.config.ui_style != prev_style {
+            format!("{} interface enabled", state.config.ui_style.label())
+        } else if state.config.font != prev_font {
+            format!("Font set to {}", state.config.font.label())
+        } else {
+            "Appearance updated".to_string()
+        };
+        save_settings(state, msg);
+    }
+    if state.config.ui_layout != prev_layout {
         save_settings(
             state,
             format!("{} navigation enabled", state.config.ui_layout.label()),
@@ -665,9 +1061,105 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
     }
 }
 
+fn style_card(ui: &mut egui::Ui, p: Palette, style: UiStyle, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(176.0, 92.0), egui::Sense::click());
+    let corner = CornerRadius::same(10);
+    let painter = ui.painter();
+    painter.rect_filled(rect, corner, p.elevated);
+    if response.hovered() {
+        painter.rect_filled(rect, corner, p.accent.gamma_multiply(0.10));
+    }
+    painter.rect_stroke(
+        rect,
+        corner,
+        Stroke::new(
+            if selected { 2.0_f32 } else { 1.0_f32 },
+            if selected { p.accent } else { p.border },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let preview =
+        egui::Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), egui::vec2(156.0, 52.0));
+    let preview_corner = CornerRadius::same(if style == UiStyle::Studio { 9 } else { 5 });
+    painter.rect(
+        preview,
+        preview_corner,
+        p.bg,
+        Stroke::new(1.0_f32, p.border),
+        egui::StrokeKind::Inside,
+    );
+    match style {
+        UiStyle::Classic => {
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    preview.min + egui::vec2(8.0, 8.0),
+                    egui::vec2(140.0, 14.0),
+                ),
+                CornerRadius::same(3),
+                p.elevated2,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    preview.min + egui::vec2(8.0, 28.0),
+                    egui::vec2(66.0, 16.0),
+                ),
+                CornerRadius::same(3),
+                p.elevated,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    preview.min + egui::vec2(82.0, 28.0),
+                    egui::vec2(66.0, 16.0),
+                ),
+                CornerRadius::same(3),
+                p.elevated,
+            );
+        }
+        UiStyle::Studio => {
+            let hero = egui::Rect::from_min_size(
+                preview.min + egui::vec2(6.0, 6.0),
+                egui::vec2(144.0, 26.0),
+            );
+            painter.rect_filled(hero, CornerRadius::same(7), p.accent.gamma_multiply(0.28));
+            painter.rect_filled(
+                egui::Rect::from_min_size(hero.min + egui::vec2(8.0, 12.0), egui::vec2(38.0, 8.0)),
+                CornerRadius::same(4),
+                p.accent,
+            );
+            for i in 0..3 {
+                let x = 6.0 + i as f32 * 49.0;
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        preview.min + egui::vec2(x, 36.0),
+                        egui::vec2(45.0, 11.0),
+                    ),
+                    CornerRadius::same(5),
+                    p.elevated2,
+                );
+            }
+        }
+    }
+    painter.text(
+        egui::pos2(rect.center().x, rect.max.y - 14.0),
+        egui::Align2::CENTER_CENTER,
+        if style == UiStyle::Studio {
+            "Studio (New)"
+        } else {
+            "Classic"
+        },
+        egui::FontId::new(12.5, egui::FontFamily::Proportional),
+        if selected { p.accent } else { p.text },
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    crate::ui::components::focus_ring(ui, &response, style.label());
+    response
+}
+
 fn theme_card(ui: &mut egui::Ui, theme: ThemeKind, selected: bool) -> egui::Response {
     let p = crate::ui::theme::palette_for(theme);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(112.0, 74.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(114.0, 76.0), egui::Sense::click());
     let corner = CornerRadius::same(8);
     let painter = ui.painter();
     painter.rect_filled(rect, corner, p.elevated);
@@ -677,11 +1169,14 @@ fn theme_card(ui: &mut egui::Ui, theme: ThemeKind, selected: bool) -> egui::Resp
     painter.rect_stroke(
         rect,
         corner,
-        Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, p.accent),
+        Stroke::new(
+            if selected { 2.0_f32 } else { 1.0_f32 },
+            if selected { p.accent } else { p.border },
+        ),
         egui::StrokeKind::Inside,
     );
     let preview =
-        egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(96.0, 42.0));
+        egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(98.0, 42.0));
     painter.rect(
         preview,
         CornerRadius::same(6),
@@ -715,11 +1210,11 @@ fn theme_card(ui: &mut egui::Ui, theme: ThemeKind, selected: bool) -> egui::Resp
         p.hover,
     );
     painter.text(
-        egui::pos2(rect.center().x, rect.max.y - 11.0),
+        egui::pos2(rect.center().x, rect.max.y - 12.0),
         egui::Align2::CENTER_CENTER,
         theme.label(),
         egui::FontId::new(12.0, egui::FontFamily::Proportional),
-        p.accent,
+        if selected { p.accent } else { p.text },
     );
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -739,7 +1234,10 @@ fn layout_card(ui: &mut egui::Ui, p: Palette, layout: UiLayout, selected: bool) 
     painter.rect_stroke(
         rect,
         corner,
-        Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, p.accent),
+        Stroke::new(
+            if selected { 2.0_f32 } else { 1.0_f32 },
+            if selected { p.accent } else { p.border },
+        ),
         egui::StrokeKind::Inside,
     );
     let preview =
@@ -781,22 +1279,6 @@ fn layout_card(ui: &mut egui::Ui, p: Palette, layout: UiLayout, selected: bool) 
                 CornerRadius::same(4),
                 p.elevated2,
             );
-            painter.rect_filled(
-                egui::Rect::from_min_size(
-                    preview.min + egui::vec2(44.0, 14.0),
-                    egui::vec2(36.0, 4.0),
-                ),
-                CornerRadius::same(2),
-                p.hover,
-            );
-            painter.rect_filled(
-                egui::Rect::from_min_size(
-                    preview.min + egui::vec2(44.0, 22.0),
-                    egui::vec2(24.0, 4.0),
-                ),
-                CornerRadius::same(2),
-                p.hover,
-            );
         }
         UiLayout::Topbar => {
             painter.rect_filled(
@@ -831,26 +1313,35 @@ fn layout_card(ui: &mut egui::Ui, p: Palette, layout: UiLayout, selected: bool) 
                 CornerRadius::same(4),
                 p.elevated2,
             );
+        }
+        UiLayout::Rail => {
             painter.rect_filled(
-                egui::Rect::from_min_size(
-                    preview.min + egui::vec2(14.0, 26.0),
-                    egui::vec2(40.0, 4.0),
-                ),
-                CornerRadius::same(2),
-                p.hover,
-            );
-            painter.rect_filled(
-                egui::Rect::from_min_size(
-                    preview.min + egui::vec2(0.0, 36.0),
-                    egui::vec2(preview.width(), 6.0),
-                ),
+                egui::Rect::from_min_size(preview.min, egui::vec2(16.0, preview.height())),
                 CornerRadius {
-                    nw: 0,
+                    nw: 6,
                     ne: 0,
                     sw: 6,
-                    se: 6,
+                    se: 0,
                 },
                 p.elevated,
+            );
+            for (index, y) in [6.0_f32, 16.0, 26.0, 34.0].into_iter().enumerate() {
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        preview.min + egui::vec2(4.0, y),
+                        egui::vec2(8.0, 6.0),
+                    ),
+                    CornerRadius::same(3),
+                    if index == 0 { p.accent } else { p.hover },
+                );
+            }
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    preview.min + egui::vec2(22.0, 7.0),
+                    egui::vec2(84.0, 28.0),
+                ),
+                CornerRadius::same(5),
+                p.elevated2,
             );
         }
     }
@@ -859,7 +1350,7 @@ fn layout_card(ui: &mut egui::Ui, p: Palette, layout: UiLayout, selected: bool) 
         egui::Align2::CENTER_CENTER,
         layout.label(),
         egui::FontId::new(12.0, egui::FontFamily::Proportional),
-        p.accent,
+        if selected { p.accent } else { p.text },
     );
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -869,13 +1360,14 @@ fn layout_card(ui: &mut egui::Ui, p: Palette, layout: UiLayout, selected: bool) 
 }
 
 fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("Memory and Eco mode")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             if state.config.boost_mode {
                 badge_boost(ui, "ACTIVE");
@@ -887,7 +1379,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                 "Eco mode uses a lower game memory limit. It may lower FPS in large worlds or modded games. Turn it off when you want the smoothest play. This does not affect the launcher's RAM use.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         ui.add_space(6.0);
@@ -906,7 +1398,12 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
         }
 
         ui.add_space(10.0);
-        ui.label(RichText::new("Game memory").size(12.0).strong().color(TEXT));
+        ui.label(
+            RichText::new("Game memory")
+                .size(12.0)
+                .strong()
+                .color(p.text),
+        );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (label, min, max, hint) in [
@@ -963,7 +1460,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new("Edit both values, then choose Apply memory values.")
                     .size(11.0)
-                    .color(MUTED),
+                    .color(p.muted),
             );
             egui::Grid::new("minecraft-memory-grid")
                 .num_columns(2)
@@ -971,7 +1468,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                 .min_col_width(130.0)
                 .max_col_width((ui.available_width() - 170.0).max(170.0))
                 .show(ui, |ui| {
-                    ui.label(RichText::new("Default min memory").color(TEXT2));
+                    ui.label(RichText::new("Default min memory").color(p.text2));
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings_mem_min)
@@ -982,11 +1479,11 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                                 .char_limit(7)
                                 .hint_text("512"),
                         );
-                        ui.label(RichText::new("MB").size(12.0).color(MUTED));
+                        ui.label(RichText::new("MB").size(12.0).color(p.muted));
                     });
                     ui.end_row();
 
-                    ui.label(RichText::new("Default max memory").color(TEXT2));
+                    ui.label(RichText::new("Default max memory").color(p.text2));
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings_mem_max)
@@ -997,7 +1494,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                                 .char_limit(7)
                                 .hint_text("3072"),
                         );
-                        ui.label(RichText::new("MB").size(12.0).color(MUTED));
+                        ui.label(RichText::new("MB").size(12.0).color(p.muted));
                     });
                     ui.end_row();
                 });
@@ -1017,14 +1514,14 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Startup & Optimization")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new(
                 "Configure launch verification, JVM tuning, class-data sharing, and world backups.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         ui.add_space(10.0);
@@ -1034,7 +1531,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
             .min_col_width(130.0)
             .max_col_width((ui.available_width() - 170.0).max(170.0))
             .show(ui, |ui| {
-                ui.label(RichText::new("Before launching, verify").color(TEXT2));
+                ui.label(RichText::new("Before launching, verify").color(p.text2));
                 ui.vertical(|ui| {
                     ui.horizontal_wrapped(|ui| {
                         for option in [
@@ -1057,14 +1554,14 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                         egui::Label::new(
                             RichText::new(state.config.verify_level.hint())
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(p.muted),
                         )
                         .wrap(),
                     );
                 });
                 ui.end_row();
 
-                ui.label(RichText::new("JVM tuning preset").color(TEXT2));
+                ui.label(RichText::new("JVM tuning preset").color(p.text2));
                 ui.vertical(|ui| {
                     ui.horizontal_wrapped(|ui| {
                         for option in crate::config::JvmPreset::all() {
@@ -1084,14 +1581,14 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                         egui::Label::new(
                             RichText::new(state.config.jvm_preset.hint())
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(p.muted),
                         )
                         .wrap(),
                     );
                 });
                 ui.end_row();
 
-                ui.label(RichText::new("Backup compression").color(TEXT2));
+                ui.label(RichText::new("Backup compression").color(p.text2));
                 ui.vertical(|ui| {
                     ui.horizontal_wrapped(|ui| {
                         for option in [
@@ -1115,7 +1612,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                         egui::Label::new(
                             RichText::new(state.config.backup_compression.hint())
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(p.muted),
                         )
                         .wrap(),
                     );
@@ -1125,7 +1622,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                                 "A world's region files are already compressed by Minecraft, so raising this helps most on a save with lots of loose files, datapacks or resource packs in it.",
                             )
                             .size(11.0)
-                            .color(MUTED),
+                            .color(p.muted),
                         )
                         .wrap(),
                     );
@@ -1151,7 +1648,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                     "Lets the JVM reuse class files it has already loaded, which removes a chunk of class parsing from every launch. It only applies to instances that already have an archive, so use Record below once per instance, then launch normally. The next launch after that is the faster one.",
                 )
                 .size(11.0)
-                .color(MUTED),
+                .color(p.muted),
             )
             .wrap(),
         );
@@ -1188,23 +1685,23 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                     ui.label(
                         RichText::new(format!("{} KB", bytes / 1024))
                             .size(11.0)
-                            .color(MUTED),
+                            .color(p.muted),
                     );
                 }
             });
             let (status, tone) = if pending {
                 (
                     "Queued. The next launch records it and the launch after that is the faster one. Recording happens as the game closes, so quit normally.",
-                    INFO,
+                    p.info,
                 )
             } else if !recorded {
-                ("Not recorded yet for this instance.", MUTED)
+                ("Not recorded yet for this instance.", p.muted)
             } else if current {
-                ("In use on this instance's next launch.", MUTED)
+                ("In use on this instance's next launch.", p.muted)
             } else {
                 (
                     "Out of date: your mods or config changed since this was recorded, so the JVM quietly ignores it. Re-record to get the speed-up back.",
-                    WARNING,
+                    p.warning,
                 )
             };
             ui.add(egui::Label::new(RichText::new(status).size(11.0).color(tone)).wrap());
@@ -1212,7 +1709,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new("Select an instance to record its startup archive.")
                     .size(11.0)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         }
 
@@ -1231,7 +1728,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                 egui::Label::new(
                     RichText::new("Applied to new instances. Existing ones keep their own value.")
                         .size(11.0)
-                        .color(MUTED),
+                        .color(p.muted),
                 )
                 .wrap(),
             );
@@ -1249,7 +1746,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
                 egui::Label::new(
                     RichText::new("Appended to the game command line.")
                         .size(11.0)
-                        .color(MUTED),
+                        .color(p.muted),
                 )
                 .wrap(),
             );
@@ -1269,14 +1766,14 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Offline Skin & Mod Loader Integration")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new(
                 "Configure offline skin server endpoints and automatic mod loader skin synchronization.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         ui.add_space(8.0);
@@ -1328,7 +1825,7 @@ fn minecraft_settings(state: &mut AppState, ui: &mut egui::Ui) {
             egui::Label::new(
                 RichText::new("Used on the Skins page to host your local PNG skin and generate multiplayer SkinsRestorer '/skin url' commands. Leave blank for default skin server.")
                     .size(11.0)
-                    .color(MUTED),
+                    .color(p.muted),
             )
             .wrap(),
         );
@@ -1356,19 +1853,20 @@ fn save_memory_and_defaults(state: &mut AppState) {
 }
 
 fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.label(
             RichText::new("Java Runtime & GPU")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new(
                 "Manage Java installations and graphics processor preference for Minecraft.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         ui.add_space(6.0);
@@ -1381,7 +1879,7 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
                     RichText::new(
                         "No Java detected. Automatic mode downloads a compatible managed runtime when you launch a game.",
                     )
-                    .color(TEXT2),
+                    .color(p.text2),
                 )
                 .wrap(),
             );
@@ -1394,7 +1892,7 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
                         ui.label(
                             RichText::new(format!("Java {} · {}", j.major, j.path.display()))
                                 .size(12.0)
-                                .color(TEXT),
+                                .color(p.text),
                         );
                     }
                 },
@@ -1411,7 +1909,7 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
             .min_col_width(130.0)
             .max_col_width((ui.available_width() - 170.0).max(170.0))
             .show(ui, |ui| {
-                ui.label(RichText::new("Java Mode").color(TEXT2));
+                ui.label(RichText::new("Java Mode").color(p.text2));
                 ui.vertical(|ui| {
                     egui::ComboBox::from_id_salt("java-mode")
                         .selected_text(match state.config.java.mode.as_str() {
@@ -1438,7 +1936,7 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
                                 "Automatic selects a compatible Java runtime and downloads a managed Temurin runtime if needed.",
                             )
                             .size(11.0)
-                            .color(MUTED),
+                            .color(p.muted),
                         )
                         .wrap(),
                     );
@@ -1446,26 +1944,26 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
                 ui.end_row();
 
                 if state.config.java.mode == "custom" {
-                    ui.label(RichText::new("Custom Java path").color(TEXT2));
+                    ui.label(RichText::new("Custom Java path").color(p.text2));
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut state.config.java.custom_path)
-                .margin(egui::vec2(10.0, 8.0))
-                .min_size(egui::vec2(0.0, 34.0))
+                                .margin(egui::vec2(10.0, 8.0))
+                                .min_size(egui::vec2(0.0, 34.0))
                                 .id(egui::Id::new("settings-java-path"))
                                 .desired_width((ui.available_width() - 85.0).clamp(100.0, 380.0))
                                 .hint_text("C:\\Program Files\\Java\\bin\\javaw.exe"),
                         );
                         if crate::ui::components::secondary_button(ui, "Browse").clicked() {
-                            if let Some(p) = rfd::FileDialog::new().pick_file() {
-                                state.config.java.custom_path = p.display().to_string();
+                            if let Some(path) = rfd::FileDialog::new().pick_file() {
+                                state.config.java.custom_path = path.display().to_string();
                             }
                         }
                     });
                     ui.end_row();
                 }
 
-                ui.label(RichText::new("GPU preference").color(TEXT2));
+                ui.label(RichText::new("GPU preference").color(p.text2));
                 ui.vertical(|ui| {
                     ui.add_enabled_ui(cfg!(target_os = "windows"), |ui| {
                         egui::ComboBox::from_id_salt("gpu-preference")
@@ -1488,7 +1986,7 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
                         egui::Label::new(
                             RichText::new("Windows only. High Performance targets dedicated GPUs.")
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(p.muted),
                         )
                         .wrap(),
                     );
@@ -1502,14 +2000,14 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
                 RichText::new("Java & GC Performance Presets")
                     .size(14.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             ui.label(
                 RichText::new(
                     "Choose Java flags for your game. The default works for most instances.",
                 )
                 .size(11.5)
-                .color(TEXT2),
+                .color(p.text2),
             );
             ui.add_space(6.0);
             egui::ComboBox::from_id_salt("runtime-jvm-preset")
@@ -1523,7 +2021,7 @@ fn runtime_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui
             ui.label(
                 RichText::new(state.config.jvm_preset.hint())
                     .size(11.0)
-                    .color(MUTED),
+                    .color(p.muted),
             );
             if state.config.jvm_preset != crate::config::JvmPreset::None {
                 ui.add_space(4.0);
@@ -1550,21 +2048,22 @@ fn gpu_status(ui: &mut egui::Ui, ctx: &egui::Context, state: &mut AppState) {
     if !cfg!(target_os = "windows") {
         return;
     }
+    let p = palette(ui.ctx());
     let auto_id = egui::Id::new("gpu-autodetect-once");
     if !ctx.data_mut(|data| data.get_temp::<bool>(auto_id).unwrap_or(false)) {
         ctx.data_mut(|data| data.insert_temp(auto_id, true));
         state.refresh_gpus();
     }
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Detected GPUs").strong().color(TEXT2));
+        ui.label(RichText::new("Detected GPUs").strong().color(p.text2));
         if crate::ui::components::secondary_button(ui, "Refresh GPUs").clicked() {
             state.refresh_gpus_force();
         }
     });
     if state.gpu_loading {
-        ui.label(RichText::new("Detecting GPUs...").color(TEXT2));
+        ui.label(RichText::new("Detecting GPUs...").color(p.text2));
     } else if state.gpu_list.is_empty() {
-        ui.label(RichText::new("No GPUs detected yet.").color(TEXT2));
+        ui.label(RichText::new("No GPUs detected yet.").color(p.text2));
     }
     for g in state.gpu_list.clone() {
         let tag = if g.dedicated {
@@ -1575,7 +2074,7 @@ fn gpu_status(ui: &mut egui::Ui, ctx: &egui::Context, state: &mut AppState) {
         ui.label(
             RichText::new(format!("{} ({tag})", g.name))
                 .size(12.0)
-                .color(TEXT),
+                .color(p.text),
         );
     }
     if state.gpu_list.iter().any(|g| g.dedicated)
@@ -1588,7 +2087,7 @@ fn gpu_status(ui: &mut egui::Ui, ctx: &egui::Context, state: &mut AppState) {
                     "Dedicated GPU found. High performance asks Windows to run Minecraft on it.",
                 )
                 .size(11.5)
-                .color(TEXT2),
+                .color(p.text2),
             )
             .wrap(),
         );
@@ -1611,19 +2110,20 @@ fn save_settings(state: &mut AppState, msg: String) {
 
 fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
     use crate::ui::components::{primary_button, secondary_button};
+    let p = palette(ui.ctx());
     let mut changed = false;
     card_frame(ui, |ui| {
         ui.label(
             RichText::new("Share what you're playing")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new(
                 "Show your Minecraft activity on your Discord profile while the desktop app is open.",
             )
-            .color(TEXT2),
+            .color(p.text2),
         );
         ui.add_space(4.0);
         changed |= ui
@@ -1635,14 +2135,14 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(state.discord.status())
                 .size(12.0)
-                .color(crate::ui::theme::palette(ui.ctx()).accent),
+                .color(p.accent),
         );
         ui.add_space(8.0);
         ui.label(
             RichText::new("What others can see")
                 .size(13.5)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.add_space(2.0);
         ui.add_enabled_ui(state.config.discord.enabled, |ui| {
@@ -1676,6 +2176,18 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
                     "Show time spent playing",
                 )
                 .changed();
+            changed |= ui
+                .checkbox(
+                    &mut state.config.discord.show_mod_count,
+                    "Show mod count and memory details",
+                )
+                .changed();
+            changed |= ui
+                .checkbox(
+                    &mut state.config.discord.show_playtime,
+                    "Show playtime summary",
+                )
+                .changed();
         });
         ui.add_space(2.0);
         ui.add(
@@ -1684,7 +2196,7 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
                     "World names are detected from active saves on Windows. Server names come from your saved server list. If a game version doesn't expose a detail, the activity stays general.",
                 )
                 .size(11.5)
-                .color(MUTED),
+                .color(p.muted),
             )
             .wrap(),
         );
@@ -1695,11 +2207,11 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Profile buttons")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new("Your activity includes links to MONORYX and DemonZ Development.")
-                .color(TEXT2),
+                .color(p.text2),
         );
     });
     ui.add_space(10.0);
@@ -1708,17 +2220,23 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Activity preview")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         if let Some(preview) = state.discord_preview() {
-            ui.label(RichText::new("MONORYX").strong().color(TEXT));
-            ui.label(RichText::new(preview["details"].as_str().unwrap_or_default()).color(TEXT));
-            ui.label(RichText::new(preview["state"].as_str().unwrap_or_default()).color(TEXT2));
+            ui.label(RichText::new("MONORYX").strong().color(p.text));
+            ui.label(RichText::new(preview["details"].as_str().unwrap_or_default()).color(p.text));
+            ui.label(RichText::new(preview["state"].as_str().unwrap_or_default()).color(p.text2));
+            if let Some(tip) = preview["assets"]["small_text"]
+                .as_str()
+                .or_else(|| preview["assets"]["large_text"].as_str())
+            {
+                ui.label(RichText::new(tip).size(11.5).color(p.muted));
+            }
             if preview.get("timestamps").is_some() {
                 ui.label(
                     RichText::new("Elapsed time appears below your activity.")
                         .size(11.5)
-                        .color(MUTED),
+                        .color(p.muted),
                 );
             }
             if let Some(buttons) = preview["buttons"].as_array() {
@@ -1740,14 +2258,14 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
             }
         } else {
             ui.label(
-                RichText::new("Your activity is hidden until you start Minecraft.").color(TEXT2),
+                RichText::new("Your activity is hidden until you start Minecraft.").color(p.text2),
             );
         }
         if !state.config.discord.enabled {
             ui.label(
                 RichText::new("Preview only. Turn on Rich Presence above to share it.")
                     .size(11.5)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         }
     });
@@ -1758,27 +2276,35 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn about_settings(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.label(
             RichText::new("About MONORYX")
                 .size(16.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
             RichText::new(format!(
                 "Version {} - High-Performance Native Launcher",
                 env!("CARGO_PKG_VERSION")
             ))
-            .color(TEXT),
+            .color(p.text),
         );
         ui.label(
             RichText::new("Minecraft, without the clutter. Apache-2.0. By DemonZDevelopment.")
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            if crate::ui::components::primary_button(ui, "View Changelog / What's New").clicked() {
+                crate::ui::changelog::open_whats_new(state);
+            }
+            if crate::ui::components::secondary_button(ui, "Keyboard Shortcuts (Ctrl+/)").clicked()
+            {
+                state.shortcuts_modal_open = true;
+            }
             if crate::ui::components::secondary_button(ui, "Open Data Folder").clicked() {
                 let _ = open::that(state.paths.root());
             }
@@ -1791,24 +2317,24 @@ fn about_settings(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Where your data lives")
                 .size(14.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.add(
             egui::Label::new(
                 RichText::new(state.paths.root().display().to_string())
                     .monospace()
                     .size(11.5)
-                    .color(TEXT2),
+                    .color(p.text2),
             )
             .wrap(),
         );
         ui.add(
             egui::Label::new(
                 RichText::new(
-                    "Everything lives here: your instances, mods, worlds, world backups, screenshots, settings, plus the Minecraft files, Java runtimes and assets MONORYX downloaded. Uninstalling asks whether to delete this folder, and you can always say no and delete it yourself here instead.",
+                    "Everything lives here: your instances, mods, worlds, world backups, screenshots, fonts, settings, plus the Minecraft files, Java runtimes and assets MONORYX downloaded. Uninstalling asks whether to delete this folder, and you can always say no and delete it yourself here instead.",
                 )
                 .size(11.0)
-                .color(MUTED),
+                .color(p.muted),
             )
             .wrap(),
         );
@@ -1836,6 +2362,17 @@ fn preferences_signature(state: &AppState) -> u64 {
         state.config.memory.max_mb,
     )
         .hash(&mut hash);
+    (
+        state.config.theme as u8,
+        state.config.custom_accent,
+        state.config.ui_layout as u8,
+        state.config.ui_style as u8,
+        state.config.ui_density as u8,
+        state.config.font_scale.to_bits(),
+        state.config.show_changelog_on_update,
+    )
+        .hash(&mut hash);
+    state.config.font.label().hash(&mut hash);
     state.config.java.mode.hash(&mut hash);
     state.config.java.custom_path.hash(&mut hash);
     state.config.default_jvm_args.hash(&mut hash);
@@ -1849,11 +2386,14 @@ fn preferences_signature(state: &AppState) -> u64 {
 
 #[cfg(test)]
 pub(crate) fn select_review_tab(ctx: &egui::Context, scene: &str) {
-    let tab = match scene {
-        "settings-appearance" => SettingsTab::Appearance,
-        "settings-minecraft" => SettingsTab::Minecraft,
-        "settings-runtime" => SettingsTab::Runtime,
-        _ => SettingsTab::Launcher,
+    let tab = if scene.contains("appearance") {
+        SettingsTab::Appearance
+    } else if scene == "settings-minecraft" {
+        SettingsTab::Minecraft
+    } else if scene == "settings-runtime" {
+        SettingsTab::Runtime
+    } else {
+        SettingsTab::Launcher
     };
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("settings-tab"), tab));
 }

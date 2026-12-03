@@ -265,7 +265,9 @@ impl AppState {
         );
         self.updates_loading = true;
         self.updates_error.clear();
-        if cfg.loader != LoaderKind::Vanilla && self.edit_instance.is_none() {
+        if !matches!(cfg.loader, LoaderKind::Vanilla | LoaderKind::Custom)
+            && self.edit_instance.is_none()
+        {
             self.loader_update_checking = Some(cfg.id.clone());
         }
         let abort = crate::app::tasks::scan_instance_updates(self, cfg, generation, target.clone());

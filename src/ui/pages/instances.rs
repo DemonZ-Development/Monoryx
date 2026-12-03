@@ -1,10 +1,10 @@
 use crate::app::state::AppState;
 use crate::instance::config::LoaderKind;
 use crate::ui::components::{
-    badge, badge_warning, card_frame, empty_state, field_label, hover_card_frame, page_header,
-    primary_button, step_rail,
+    badge, badge_warning, card_frame, empty_state, field_label, hover_card_frame,
+    open_folder_split_button, page_header, primary_button, secondary_button, step_rail,
 };
-use crate::ui::theme::{DANGER, TEXT, TEXT2};
+use crate::ui::theme::palette;
 use egui::{CornerRadius, RichText, Stroke};
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -14,7 +14,13 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         "Keep each Minecraft version, its worlds, and its mods together.",
     );
     ui.horizontal(|ui| {
-        if primary_button(ui, "+ New instance").clicked() {
+        let new_btn = primary_button(ui, "+ New instance");
+        crate::ui::tour::register_anchor(
+            ui.ctx(),
+            crate::ui::tour::TourAnchor::InstancesNew,
+            new_btn.rect,
+        );
+        if new_btn.clicked() {
             open_new_dialog(state);
         }
         ui.menu_button("Import", |ui| {
@@ -70,23 +76,35 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         });
     }
     for inst in state.instance_list.clone() {
+        let p = palette(ui.ctx());
         let running = state.playing.get(&inst.id).copied().unwrap_or(false);
         let is_selected = state.selected_instance.as_deref() == Some(&inst.id);
         let boost_on = inst.boost_mode.unwrap_or(state.config.boost_mode);
+        state.ensure_instance_icon(&inst.id);
 
         hover_card_frame(ui, &inst.id, |ui| {
             ui.horizontal(|ui| {
-                crate::ui::components::render_instance_thumbnail(
-                    ui,
-                    36.0,
-                    &inst.name,
-                    inst.loader.display_name(),
-                    is_selected,
-                );
+                if let Some(tex) = state.instance_icons.get(&inst.id) {
+                    ui.add(
+                        egui::Image::new((tex.id(), egui::vec2(36.0, 36.0)))
+                            .corner_radius(CornerRadius::same(8)),
+                    );
+                } else {
+                    crate::ui::components::render_instance_thumbnail(
+                        ui,
+                        36.0,
+                        &inst.name,
+                        inst.loader_badge(),
+                        is_selected,
+                    );
+                }
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&inst.name).size(17.0).strong().color(TEXT));
+                        ui.label(RichText::new(&inst.name).size(17.0).strong().color(p.text));
+                        if inst.pinned {
+                            ui.label(RichText::new("★").size(14.0).color(p.accent));
+                        }
                         if is_selected {
                             crate::ui::components::badge_accent(ui, "Active");
                         }
@@ -94,10 +112,10 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                             crate::ui::components::badge_boost(ui, "Eco Mode");
                         }
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         badge(ui, &format!("MC {}", inst.minecraft_version));
-                        badge(ui, inst.loader.display_name());
-                        if !inst.loader_version.is_empty() {
+                        badge(ui, inst.loader_badge());
+                        if inst.loader != LoaderKind::Custom && !inst.loader_version.is_empty() {
                             badge(ui, &inst.loader_version);
                         }
 
@@ -132,27 +150,16 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if running {
-                        let btn = egui::Button::new(
-                            RichText::new("RUNNING")
-                                .strong()
-                                .color(crate::ui::theme::OK),
-                        )
-                        .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            crate::ui::theme::palette(ui.ctx()).border,
-                        ))
-                        .corner_radius(CornerRadius::same(8));
+                        let btn = egui::Button::new(RichText::new("RUNNING").strong().color(p.ok))
+                            .fill(p.elevated2)
+                            .stroke(Stroke::new(1.0_f32, p.border))
+                            .corner_radius(CornerRadius::same(8));
                         ui.add_enabled(false, btn);
                     } else if ui
                         .add(
-                            egui::Button::new(
-                                RichText::new("Play")
-                                    .strong()
-                                    .color(crate::ui::theme::palette(ui.ctx()).accent_text),
-                            )
-                            .fill(crate::ui::theme::palette(ui.ctx()).accent)
-                            .corner_radius(CornerRadius::same(8)),
+                            egui::Button::new(RichText::new("Play").strong().color(p.accent_text))
+                                .fill(p.accent)
+                                .corner_radius(CornerRadius::same(8)),
                         )
                         .clicked()
                     {
@@ -172,13 +179,23 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 if ui.button("Edit").clicked() {
                     state.edit_instance = Some(inst.clone());
                 }
+                if ui
+                    .button(if inst.pinned { "★ Pinned" } else { "☆ Pin" })
+                    .clicked()
+                {
+                    state.toggle_pin_instance(&inst.id);
+                }
+                open_folder_split_button(
+                    ui,
+                    format!("inst-folder-{}", inst.id),
+                    &state.instances.game_dir(&inst.id),
+                    None,
+                    "Open Folder",
+                );
                 ui.menu_button("More", |ui| {
                     if ui.button("Duplicate").clicked() {
                         state.duplicate_instance(inst.clone());
                         ui.close();
-                    }
-                    if ui.button("Open folder").clicked() {
-                        let _ = open::that(state.instances.game_dir(&inst.id));
                     }
                     if ui.button("Repair files").clicked() {
                         state.global_status = "Repairing...".to_string();
@@ -264,21 +281,19 @@ fn loader_pill(ui: &mut egui::Ui, selected: bool, label: &str) -> egui::Response
     let fade = ui
         .ctx()
         .animate_bool_with_time(ui.id().with(("loader", label)), selected, 0.18);
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     let fill = p.elevated2.lerp_to_gamma(p.accent, fade);
-    let text = TEXT.lerp_to_gamma(p.accent_text, fade);
+    let text = p.text.lerp_to_gamma(p.accent_text, fade);
     ui.add(
         egui::Button::new(RichText::new(label).size(12.5).strong().color(text))
             .fill(fill)
-            .stroke(Stroke::new(
-                1.0_f32,
-                crate::ui::theme::palette(ui.ctx()).border,
-            ))
+            .stroke(Stroke::new(1.0_f32, p.border))
             .corner_radius(CornerRadius::same(16)),
     )
 }
 
 fn show_version_changelog(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     let version = state.new_draft.version.clone();
     if version.is_empty() {
         return;
@@ -299,7 +314,7 @@ fn show_version_changelog(state: &mut AppState, ui: &mut egui::Ui) {
                         entry.kind,
                         entry.release_time.get(..10).unwrap_or(&entry.release_time)
                     ))
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
             }
             if let Some(note) = note {
@@ -335,11 +350,11 @@ fn show_version_changelog(state: &mut AppState, ui: &mut egui::Ui) {
             } else {
                 ui.label(
                     RichText::new("No changelog entry in Mojang's launcher feed for this version.")
-                        .color(TEXT2),
+                        .color(p.text2),
                 );
             }
             if !state.patch_notes_error.is_empty() {
-                ui.label(RichText::new(&state.patch_notes_error).color(TEXT2));
+                ui.label(RichText::new(&state.patch_notes_error).color(p.text2));
             }
             ui.hyperlink_to(
                 "Find official release notes",
@@ -394,6 +409,7 @@ fn show_new_dialog(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn show_step_basic(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     if state.new_draft.versions.is_empty() {
         state.new_draft.versions = state.selected_version_list();
     }
@@ -409,7 +425,7 @@ fn show_step_basic(state: &mut AppState, ui: &mut egui::Ui) {
     ui.label(
         RichText::new("This name appears in Home and Library.")
             .size(11.5)
-            .color(TEXT2),
+            .color(p.text2),
     );
     ui.add_space(10.0);
 
@@ -468,7 +484,7 @@ fn show_step_basic(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new("No matching versions found.")
                 .size(11.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
     }
     ui.add_space(3.0);
@@ -478,7 +494,7 @@ fn show_step_basic(state: &mut AppState, ui: &mut egui::Ui) {
                 &mut state.show_snapshots,
                 RichText::new("Show snapshots and older versions")
                     .size(11.5)
-                    .color(TEXT2),
+                    .color(p.text2),
             )
             .changed()
         {
@@ -498,14 +514,18 @@ fn show_step_basic(state: &mut AppState, ui: &mut egui::Ui) {
     if state.manifest_loading {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new("Loading versions...").size(11.0).color(TEXT2));
+            ui.label(
+                RichText::new("Loading versions...")
+                    .size(11.0)
+                    .color(p.text2),
+            );
         });
     }
     if !state.versions_error.is_empty() {
         ui.label(
             RichText::new(&state.versions_error)
                 .size(11.0)
-                .color(DANGER),
+                .color(p.danger),
         );
     }
 
@@ -514,6 +534,7 @@ fn show_step_basic(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn show_footer_basic(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     let name_valid = !state.new_draft.name.trim().is_empty();
     let version_valid = !state.new_draft.version.is_empty()
         && state.new_draft.versions.contains(&state.new_draft.version);
@@ -537,7 +558,7 @@ fn show_footer_basic(state: &mut AppState, ui: &mut egui::Ui) {
                 } else {
                     "Choose a Minecraft version"
                 };
-                ui.label(RichText::new(hint).size(11.5).color(TEXT2));
+                ui.label(RichText::new(hint).size(11.5).color(p.text2));
             }
         });
     });
@@ -548,7 +569,7 @@ fn show_footer_basic(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     egui::Frame::new()
         .fill(p.elevated2)
         .stroke(Stroke::new(1.0_f32, p.border))
@@ -556,34 +577,34 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Minecraft").size(11.5).color(TEXT2));
+                ui.label(RichText::new("Minecraft").size(11.5).color(p.text2));
                 ui.label(
                     RichText::new(&state.new_draft.version)
                         .size(12.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);
-                ui.label(RichText::new("Name").size(11.5).color(TEXT2));
+                ui.label(RichText::new("Name").size(11.5).color(p.text2));
                 ui.label(
                     RichText::new(state.new_draft.name.trim())
                         .size(12.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
             });
         });
     ui.add_space(10.0);
 
-    field_label(ui, "3  MOD LOADER");
+    field_label(ui, "3  MOD LOADER OR CUSTOM SOFTWARE");
     ui.label(
         RichText::new(
-            "Vanilla installs Minecraft only. Choose a loader if this instance will use mods.",
+            "Choose a mod loader, Vanilla, or Custom Software to attach your own version JSON or custom JARs.",
         )
         .size(11.5)
-        .color(TEXT2),
+        .color(p.text2),
     );
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
@@ -601,7 +622,108 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
         }
     });
 
-    if state.new_draft.loader != LoaderKind::Vanilla {
+    if state.new_draft.loader == LoaderKind::Custom {
+        ui.add_space(10.0);
+        field_label(ui, "CUSTOM SOFTWARE OPTIONS (OPTIONAL)");
+        crate::ui::components::limited_text_edit(
+            ui,
+            "new-custom-software-label",
+            &mut state.new_draft.custom_software_label,
+            64,
+            "Software name (e.g. Babric, Cleanroom, Custom Client)",
+        );
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Version JSON:").size(12.0).color(p.text2));
+            let local_profiles = crate::loaders::custom::list_local_custom_profiles(&state.paths);
+            if !local_profiles.is_empty() && state.new_draft.custom_version_json_path.is_empty() {
+                let selected_text = if state.new_draft.loader_version.is_empty()
+                    || state.new_draft.loader_version == "custom"
+                {
+                    "Vanilla base (default)".to_string()
+                } else {
+                    state.new_draft.loader_version.clone()
+                };
+                egui::ComboBox::from_id_salt("new-custom-profile")
+                    .selected_text(selected_text)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut state.new_draft.loader_version,
+                            "custom".to_string(),
+                            "Vanilla base (default)",
+                        );
+                        for prof in local_profiles {
+                            ui.selectable_value(
+                                &mut state.new_draft.loader_version,
+                                prof.clone(),
+                                prof,
+                            );
+                        }
+                    });
+            }
+            if secondary_button(ui, "Import version .json...").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Version JSON", &["json"])
+                    .pick_file()
+                {
+                    state.new_draft.custom_version_json_path = path.display().to_string();
+                }
+            }
+            if !state.new_draft.custom_version_json_path.is_empty() {
+                let name = std::path::Path::new(&state.new_draft.custom_version_json_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("profile.json");
+                ui.label(RichText::new(name).size(11.5).strong().color(p.accent));
+                if ui.small_button("Clear").clicked() {
+                    state.new_draft.custom_version_json_path.clear();
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Extra classpath JARs:")
+                    .size(12.0)
+                    .color(p.text2),
+            );
+            if secondary_button(ui, "+ Attach .jar...").clicked() {
+                if let Some(files) = rfd::FileDialog::new()
+                    .add_filter("Java Archive", &["jar", "zip"])
+                    .pick_files()
+                {
+                    for file in files {
+                        let s = file.display().to_string();
+                        if !state.new_draft.custom_extra_jars.contains(&s) {
+                            state.new_draft.custom_extra_jars.push(s);
+                        }
+                    }
+                }
+            }
+        });
+        let mut remove_idx: Option<usize> = None;
+        for (idx, jar) in state.new_draft.custom_extra_jars.iter().enumerate() {
+            let short = std::path::Path::new(jar)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(jar);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(short).size(11.5).monospace().color(p.text));
+                if ui.small_button("Remove").clicked() {
+                    remove_idx = Some(idx);
+                }
+            });
+        }
+        if let Some(idx) = remove_idx {
+            state.new_draft.custom_extra_jars.remove(idx);
+        }
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("You can also open the instance folder anytime after creation to drop custom mods or files.")
+                .size(11.0)
+                .color(p.muted),
+        );
+    } else if state.new_draft.loader != LoaderKind::Vanilla {
         ui.add_space(10.0);
         field_label(ui, "LOADER VERSION");
         ui.label(
@@ -609,7 +731,7 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
                 "The newest compatible loader is selected automatically. Change it only if needed.",
             )
             .size(11.5)
-            .color(TEXT2),
+            .color(p.text2),
         );
         ui.add_space(4.0);
         let key = format!(
@@ -637,7 +759,7 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
                 ui.label(
                     RichText::new("Loading loader versions...")
                         .size(11.0)
-                        .color(TEXT2),
+                        .color(p.text2),
                 );
             } else if !state.new_draft.loader_versions.is_empty() {
                 ui.label(
@@ -646,7 +768,7 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
                         state.new_draft.loader_versions.len()
                     ))
                     .size(11.0)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
             }
         });
@@ -686,21 +808,23 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(&state.new_draft.error)
                 .size(11.0)
-                .color(DANGER),
+                .color(p.danger),
         );
         ui.label(
             RichText::new("Retry with Refresh, or choose another loader.")
                 .size(11.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
     }
 
-    let loader_ready = state.new_draft.loader == LoaderKind::Vanilla
-        || (!state.new_draft.loading_loaders
-            && state
-                .new_draft
-                .loader_versions
-                .contains(&state.new_draft.loader_version));
+    let loader_ready = matches!(
+        state.new_draft.loader,
+        LoaderKind::Vanilla | LoaderKind::Custom
+    ) || (!state.new_draft.loading_loaders
+        && state
+            .new_draft
+            .loader_versions
+            .contains(&state.new_draft.loader_version));
     if !loader_ready && !state.new_draft.loading_loaders && state.new_draft.error.is_empty() {
         ui.add_space(4.0);
         ui.label(
@@ -708,7 +832,7 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
                 "No compatible loader found. Choose another Minecraft version or loader.",
             )
             .size(11.5)
-            .color(TEXT2),
+            .color(p.text2),
         );
     }
 
@@ -718,30 +842,42 @@ fn show_step_loader(state: &mut AppState, ui: &mut egui::Ui) {
     } else {
         state.new_draft.version.as_str()
     };
+    let loader_summary = if state.new_draft.loader == LoaderKind::Custom {
+        if state.new_draft.custom_software_label.trim().is_empty() {
+            "Custom Software".to_string()
+        } else {
+            state.new_draft.custom_software_label.trim().to_string()
+        }
+    } else if state.new_draft.loader == LoaderKind::Vanilla
+        || state.new_draft.loader_version.is_empty()
+    {
+        state.new_draft.loader.display_name().to_string()
+    } else {
+        format!(
+            "{} {}",
+            state.new_draft.loader.display_name(),
+            state.new_draft.loader_version
+        )
+    };
     ui.label(
         RichText::new(format!(
-            "Install: Minecraft {version_label} · {}{}",
-            state.new_draft.loader.display_name(),
-            if state.new_draft.loader == LoaderKind::Vanilla
-                || state.new_draft.loader_version.is_empty()
-            {
-                "".to_string()
-            } else {
-                format!(" {}", state.new_draft.loader_version)
-            }
+            "Install: Minecraft {version_label} · {loader_summary}"
         ))
         .size(11.5)
-        .color(TEXT2),
+        .color(p.text2),
     );
 }
 
 fn show_footer_loader(state: &mut AppState, ui: &mut egui::Ui) {
-    let loader_ready = state.new_draft.loader == LoaderKind::Vanilla
-        || (!state.new_draft.loading_loaders
-            && state
-                .new_draft
-                .loader_versions
-                .contains(&state.new_draft.loader_version));
+    let p = palette(ui.ctx());
+    let loader_ready = matches!(
+        state.new_draft.loader,
+        LoaderKind::Vanilla | LoaderKind::Custom
+    ) || (!state.new_draft.loading_loaders
+        && state
+            .new_draft
+            .loader_versions
+            .contains(&state.new_draft.loader_version));
     let ready = loader_ready
         && !state.new_draft.name.trim().is_empty()
         && state.new_draft.versions.contains(&state.new_draft.version);
@@ -772,7 +908,7 @@ fn show_footer_loader(state: &mut AppState, ui: &mut egui::Ui) {
                 } else {
                     "Waiting for a compatible loader"
                 };
-                ui.label(RichText::new(reason).size(11.5).color(TEXT2));
+                ui.label(RichText::new(reason).size(11.5).color(p.text2));
             }
         });
     });
@@ -789,15 +925,19 @@ fn show_footer_loader(state: &mut AppState, ui: &mut egui::Ui) {
         }
         let loader = state.new_draft.loader;
         let lv = state.new_draft.loader_version.clone();
+        let ver = state.new_draft.version.clone();
         state.show_new_instance = false;
         state.global_status = format!("Installing {name}...");
-        crate::app::tasks::create_and_install(
-            state,
-            name,
-            state.new_draft.version.clone(),
-            loader,
-            lv,
-        );
+        if loader == LoaderKind::Custom {
+            let label = state.new_draft.custom_software_label.clone();
+            let json_path = state.new_draft.custom_version_json_path.clone();
+            let jars = state.new_draft.custom_extra_jars.clone();
+            crate::app::tasks::create_and_install_custom(
+                state, name, ver, label, lv, json_path, jars,
+            );
+        } else {
+            crate::app::tasks::create_and_install(state, name, ver, loader, lv);
+        }
     }
 }
 

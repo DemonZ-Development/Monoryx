@@ -1,3 +1,4 @@
+pub mod custom;
 pub mod fabric;
 pub mod forge;
 pub mod neoforge;
@@ -55,6 +56,7 @@ pub fn loader_for(kind: LoaderKind) -> Box<dyn ModLoader> {
         LoaderKind::Quilt => Box::new(quilt::QuiltLoader),
         LoaderKind::Neoforge => Box::new(neoforge::NeoForgeLoader),
         LoaderKind::Forge => Box::new(forge::ForgeLoader),
+        LoaderKind::Custom => Box::new(custom::CustomLoader),
     }
 }
 

@@ -5,10 +5,11 @@ use crate::ui::components::{
     badge, card_frame, content_primary_button, content_secondary_button, empty_state,
     hover_card_frame, page_header, thin_progress,
 };
-use crate::ui::theme::{DANGER, MUTED, TEXT, TEXT2};
+use crate::ui::theme::palette;
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     page_header(
         ui,
         "Discover",
@@ -20,7 +21,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         let installable = state.installable_instances();
         let blocked = state.install_blocker();
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Install into:").strong().color(TEXT));
+            ui.label(RichText::new("Install into:").strong().color(p.text));
             if installable.is_empty() {
                 let label = if state.instance_list.is_empty() {
                     "No instances yet"
@@ -29,7 +30,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 };
                 ui.add_enabled(
                     false,
-                    egui::Button::new(RichText::new(label).size(12.0).color(MUTED))
+                    egui::Button::new(RichText::new(label).size(12.0).color(p.muted))
                         .min_size(egui::vec2(220.0, 28.0)),
                 );
                 if state.instance_list.is_empty() {
@@ -89,7 +90,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new(format!("{reason} You can still browse projects."))
                     .size(11.0)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         }
         ui.add_space(8.0);
@@ -119,7 +120,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         let available = state.installable_loaders();
         if available.len() > 1 {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Mod Loader:").size(12.0).color(TEXT2));
+                ui.label(RichText::new("Mod Loader:").size(12.0).color(p.text2));
                 if let Some(loader) =
                     crate::ui::components::loader_pills(ui, &state.search.loader, &available)
                 {
@@ -173,12 +174,9 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
     });
     ui.add_space(8.0);
     let search_placeholder = discover_search_placeholder(state.discover_source);
-    egui::Frame::new()
-        .fill(crate::ui::theme::palette(ui.ctx()).elevated)
-        .stroke(Stroke::new(
-            1.0_f32,
-            crate::ui::theme::palette(ui.ctx()).border,
-        ))
+    let search_frame = egui::Frame::new()
+        .fill(p.elevated)
+        .stroke(Stroke::new(1.0_f32, p.border))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
@@ -230,11 +228,11 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                         instance.loader.display_name()
                                     ))
                                     .size(12.0)
-                                    .color(TEXT2),
+                                    .color(p.text2),
                                 );
                             }
                         } else {
-                            ui.label(RichText::new("MC Version:").size(12.0).color(TEXT2));
+                            ui.label(RichText::new("MC Version:").size(12.0).color(p.text2));
                             ui.add(
                                 egui::TextEdit::singleline(&mut state.search.game_version)
                                     .margin(egui::vec2(10.0, 8.0))
@@ -260,7 +258,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                             ui.label(
                                 RichText::new("Supported loader filter:")
                                     .size(12.0)
-                                    .color(TEXT2),
+                                    .color(p.text2),
                             );
                             let current_loader_label = if state.search.loader.is_empty() {
                                 "All Loaders"
@@ -311,12 +309,12 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                     "Search choices; these are not installed in your instance.",
                                 )
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(p.muted),
                             );
                         }
 
                         ui.add_space(8.0);
-                        ui.label(RichText::new("Sort:").size(12.0).color(TEXT2));
+                        ui.label(RichText::new("Sort:").size(12.0).color(p.text2));
                         let prev_sort = state.search.sort;
                         egui::ComboBox::from_id_salt("sort")
                             .selected_text(state.search.sort.label())
@@ -354,6 +352,11 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     });
                 });
         });
+    crate::ui::tour::register_anchor(
+        ui.ctx(),
+        crate::ui::tour::TourAnchor::DiscoverSearch,
+        search_frame.response.rect,
+    );
 
     ui.add_space(8.0);
 
@@ -364,7 +367,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 crate::app::state::DiscoverSource::Modrinth => "Searching Modrinth...",
                 crate::app::state::DiscoverSource::CurseForge => "Searching CurseForge...",
             };
-            ui.label(RichText::new(label).size(12.5).color(TEXT2));
+            ui.label(RichText::new(label).size(12.5).color(p.text2));
         });
         thin_progress(ui, None);
         ui.add_space(6.0);
@@ -372,13 +375,18 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
 
     if !state.search_error.is_empty() {
         egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(224, 90, 90, 22))
-            .stroke(Stroke::new(1.0_f32, DANGER))
+            .fill(Color32::from_rgba_unmultiplied(
+                p.danger.r(),
+                p.danger.g(),
+                p.danger.b(),
+                22,
+            ))
+            .stroke(Stroke::new(1.0_f32, p.danger))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(egui::Margin::symmetric(14, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&state.search_error).color(DANGER));
+                    ui.label(RichText::new(&state.search_error).color(p.danger));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Retry").clicked() {
                             state.run_search();
@@ -416,9 +424,9 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                 egui::Button::new(
                                     RichText::new("Clear Version Filter")
                                         .strong()
-                                        .color(crate::ui::theme::palette(ui.ctx()).accent_text),
+                                        .color(p.accent_text),
                                 )
-                                .fill(crate::ui::theme::palette(ui.ctx()).accent)
+                                .fill(p.accent)
                                 .corner_radius(CornerRadius::same(8)),
                             )
                             .clicked()
@@ -432,13 +440,10 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                             egui::Button::new(
                                 RichText::new("Clear All Filters & Show All")
                                     .size(12.5)
-                                    .color(TEXT),
+                                    .color(p.text),
                             )
-                            .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                crate::ui::theme::palette(ui.ctx()).border,
-                            ))
+                            .fill(p.elevated2)
+                            .stroke(Stroke::new(1.0_f32, p.border))
                             .corner_radius(CornerRadius::same(8)),
                         )
                         .clicked()
@@ -460,7 +465,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(format!("{} projects found", state.search_total))
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
         if !state.search.game_version.is_empty() {
             badge(ui, &format!("MC: {}", state.search.game_version));
@@ -509,11 +514,8 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     .add_enabled(
                         has_prev,
                         egui::Button::new("Previous Page")
-                            .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                crate::ui::theme::palette(ui.ctx()).border,
-                            ))
+                            .fill(p.elevated2)
+                            .stroke(Stroke::new(1.0_f32, p.border))
                             .corner_radius(CornerRadius::same(6)),
                     )
                     .clicked()
@@ -529,7 +531,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         state.search_total
                     ))
                     .size(12.0)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
 
                 let has_next = state.search.offset + 24 < state.search_total;
@@ -537,11 +539,8 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     .add_enabled(
                         has_next,
                         egui::Button::new("Next Page")
-                            .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                crate::ui::theme::palette(ui.ctx()).border,
-                            ))
+                            .fill(p.elevated2)
+                            .stroke(Stroke::new(1.0_f32, p.border))
                             .corner_radius(CornerRadius::same(6)),
                     )
                     .clicked()
@@ -584,11 +583,12 @@ fn show_hit_summary(
     ui: &mut egui::Ui,
     hit: &crate::modrinth::models::SearchResult,
 ) {
+    let p = palette(ui.ctx());
     ui.horizontal(|ui| {
         show_thumb(state, ui, hit.icon_url.as_deref().unwrap_or(""), 52.0);
         ui.add_space(4.0);
         ui.vertical(|ui| {
-            ui.label(RichText::new(&hit.title).size(15.5).strong().color(TEXT));
+            ui.label(RichText::new(&hit.title).size(15.5).strong().color(p.text));
             ui.label(
                 RichText::new(format!(
                     "by {}  ·  {} downloads",
@@ -596,7 +596,7 @@ fn show_hit_summary(
                     format_downloads(hit.downloads)
                 ))
                 .size(11.5)
-                .color(TEXT2),
+                .color(p.text2),
             );
             let description: String = hit.description.chars().take(180).collect();
             let suffix = if hit.description.chars().count() > 180 {
@@ -607,7 +607,7 @@ fn show_hit_summary(
             ui.label(
                 RichText::new(format!("{description}{suffix}"))
                     .size(12.0)
-                    .color(TEXT),
+                    .color(p.text),
             );
         });
     });
@@ -743,6 +743,7 @@ pub(crate) fn close_detail(state: &mut AppState) {
 }
 
 fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
+    let pal = palette(ui.ctx());
     let Some(p) = state.detail_project.take() else {
         return;
     };
@@ -752,7 +753,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
             show_thumb(state, ui, p.icon_url.as_deref().unwrap_or(""), 64.0);
             ui.add_space(6.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new(&p.title).size(18.0).strong().color(TEXT));
+                ui.label(RichText::new(&p.title).size(18.0).strong().color(pal.text));
                 ui.label(
                     RichText::new(format!(
                         "{}  ·  {} downloads",
@@ -760,7 +761,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
                         format_downloads(p.downloads)
                     ))
                     .size(11.5)
-                    .color(TEXT2),
+                    .color(pal.text2),
                 );
             });
             ui.allocate_ui_with_layout(
@@ -774,7 +775,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
             );
         });
         ui.add_space(8.0);
-        ui.label(RichText::new(&p.description).size(12.0).color(TEXT));
+        ui.label(RichText::new(&p.description).size(12.0).color(pal.text));
         ui.horizontal_wrapped(|ui| {
             if let Some(license) = &p.license {
                 let name = license.name.trim();
@@ -802,7 +803,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
         if state.detail_versions_loading && state.search.project_type != "modpack" {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Loading versions...").color(TEXT2));
+                ui.label(RichText::new("Loading versions...").color(pal.text2));
             });
         }
         if !state.detail_versions.is_empty() {
@@ -821,9 +822,9 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
             if !state.detail_version_pick.is_empty() && !compatible_ids.contains(&state.detail_version_pick.as_str()) {
                 state.detail_version_pick.clear();
             }
-            ui.label(RichText::new(if selected_inst.is_some() { "Compatible versions" } else { "Versions" }).strong().color(TEXT));
+            ui.label(RichText::new(if selected_inst.is_some() { "Compatible versions" } else { "Versions" }).strong().color(pal.text));
             if filtered_versions.is_empty() {
-                ui.label(RichText::new("No compatible release for this instance. Choose a different Minecraft version or loader.").color(TEXT2));
+                ui.label(RichText::new("No compatible release for this instance. Choose a different Minecraft version or loader.").color(pal.text2));
             }
             let selected_label = if state.detail_version_pick.is_empty() {
                 "(newest compatible)".to_string()
@@ -935,7 +936,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
             None
         });
         if let Some(reason) = &compatibility_issue {
-            ui.label(RichText::new(reason).color(TEXT2));
+            ui.label(RichText::new(reason).color(pal.text2));
         }
 
         let readiness_issue = state.install_blocker();
@@ -943,7 +944,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
         if busy { crate::ui::components::activity_indicator(ui, "Installing files and dependencies…"); }
         let can_install = compatibility_issue.is_none() && readiness_issue.is_none() && !busy;
         if let Some(reason) = &readiness_issue {
-            ui.label(RichText::new(reason).color(MUTED));
+            ui.label(RichText::new(reason).color(pal.muted));
         }
         let control_width = ((ui.available_width() - 8.0) / 2.0).clamp(150.0, 250.0);
         ui.horizontal(|ui| {
@@ -988,7 +989,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
         });
         if !p.gallery.is_empty() {
             ui.add_space(14.0);
-            ui.label(RichText::new("GALLERY").size(10.5).strong().color(MUTED));
+            ui.label(RichText::new("GALLERY").size(10.5).strong().color(pal.muted));
             ui.horizontal_wrapped(|ui| {
                 for image in p.gallery.iter().take(8) {
                     if image.url.is_empty() {
@@ -1005,11 +1006,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
                     } else {
                         let (rect, resp) =
                             ui.allocate_exact_size(egui::vec2(120.0, 76.0), egui::Sense::click());
-                        ui.painter().rect_filled(
-                            rect,
-                            6,
-                            crate::ui::theme::palette(ui.ctx()).elevated2,
-                        );
+                        ui.painter().rect_filled(rect, 6, pal.elevated2);
                         resp
                     };
                     if response.clicked() {
@@ -1026,7 +1023,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
                     RichText::new("ABOUT THIS PROJECT")
                         .size(10.5)
                         .strong()
-                        .color(MUTED),
+                        .color(pal.muted),
                 );
                 if let Some(url) = crate::ui::markdown::show(ui, &state.markdown_blocks) {
                     state.open_project_image(&url);
@@ -1034,7 +1031,7 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
             }
         }
         if !state.detail_error.is_empty() {
-            ui.label(RichText::new(&state.detail_error).color(DANGER));
+            ui.label(RichText::new(&state.detail_error).color(pal.danger));
         }
     });
     if state.detail_slug.as_deref() == Some(p.slug.as_str()) {
@@ -1085,6 +1082,7 @@ fn show_project_dialog(state: &mut AppState, ctx: &egui::Context) {
     let Some(slug) = state.detail_slug.clone() else {
         return;
     };
+    let p = palette(ctx);
     let mut open = true;
     egui::Window::new("Project details")
         .id(egui::Id::new("project-details-dialog"))
@@ -1104,7 +1102,7 @@ fn show_project_dialog(state: &mut AppState, ctx: &egui::Context) {
                         crate::ui::components::activity_indicator(ui, "Loading project details…");
                     }
                     if !state.detail_error.is_empty() {
-                        ui.colored_label(DANGER, &state.detail_error);
+                        ui.colored_label(p.danger, &state.detail_error);
                         if content_secondary_button(ui, "Retry").clicked() {
                             state.detail_loading = true;
                             state.detail_versions_loading = true;

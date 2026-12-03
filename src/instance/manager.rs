@@ -168,6 +168,28 @@ impl InstanceManager {
         self.save(&cfg)
     }
 
+    pub fn add_server_play_time(&self, id: &str, address: &str, secs: u64) -> Result<()> {
+        if secs == 0 {
+            return Ok(());
+        }
+        let mut cfg = self.get(id)?;
+        cfg.record_server_playtime(address, secs);
+        self.save(&cfg)
+    }
+
+    pub fn record_play_session(
+        &self,
+        id: &str,
+        started_at: String,
+        secs: u64,
+        target: Option<String>,
+    ) -> Result<()> {
+        let mut cfg = self.get(id)?;
+        cfg.play_time_secs = cfg.play_time_secs.saturating_add(secs);
+        cfg.record_session(started_at, secs, target);
+        self.save(&cfg)
+    }
+
     #[must_use]
     pub fn instance_dir(&self, id: &str) -> PathBuf {
         self.paths.instance_dir(id)

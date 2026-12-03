@@ -2,20 +2,23 @@ use crate::app::{events::Page, state::AppState};
 use crate::instance::InstanceConfig;
 use crate::ui::components::{
     badge, card_frame, compact_search_field, draw_instance_banner_fallback, format_last_played,
-    hero_card_frame, page_header, render_instance_thumbnail, square_action_button, square_button,
-    square_primary_button, stat, thin_progress, Tone,
+    hero_card_frame, open_folder_split_button, page_header, render_instance_thumbnail,
+    square_action_button, square_button, square_primary_button, stat, thin_progress, Tone,
 };
-use crate::ui::theme::{metrics, type_scale, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{card_radius, control_radius, is_studio, metrics, palette, type_scale};
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
-pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
-    page_header(ui, "Home", "Pick an instance and jump back in.");
+pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ctx);
+    let studio = is_studio(ctx);
+    if !studio {
+        page_header(ui, "Home", "Pick an instance and jump back in.");
+    }
     if !state.last_exit.is_empty() {
         card_frame(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("The last game session ended unexpectedly.")
-                        .color(crate::ui::theme::WARNING),
+                    RichText::new("The last game session ended unexpectedly.").color(p.warning),
                 );
                 if square_action_button(ui, "View logs").clicked() {
                     state.set_page(Page::Logs);
@@ -32,13 +35,13 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new("Let's set up your first game")
                     .size(22.0)
-                    .color(TEXT),
+                    .color(p.text),
             );
             ui.label(
                 RichText::new(
                     "An instance keeps a Minecraft version, its worlds, and its mods together.",
                 )
-                .color(TEXT2),
+                .color(p.text2),
             );
             ui.add_space(12.0);
             if square_primary_button(ui, "Create an instance").clicked() {
@@ -48,6 +51,42 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         });
         return;
     };
+
+    if studio {
+        studio_hero(state, &cfg, ui);
+        ui.add_space(16.0);
+        if ui.available_width() >= 920.0 {
+            let total_w = ui.available_width();
+            let spacing = 14.0_f32;
+            let left_w = ((total_w - spacing) * 0.58).clamp(440.0, 760.0);
+            let right_w = total_w - left_w - spacing;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.set_max_width(left_w);
+                        instance_list(state, ui);
+                    },
+                );
+                ui.add_space(spacing);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(right_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.set_max_width(right_w);
+                        screenshots(state, &cfg, ui);
+                    },
+                );
+            });
+        } else {
+            instance_list(state, ui);
+            ui.add_space(14.0);
+            screenshots(state, &cfg, ui);
+        }
+        return;
+    }
+
     if ui.available_width() >= 900.0 {
         let total_w = ui.available_width();
         let spacing = 14.0_f32;
@@ -84,7 +123,413 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
     instance_list(state, ui);
 }
 
+fn draw_instance_avatar(state: &mut AppState, ui: &mut egui::Ui, cfg: &InstanceConfig, size: f32) {
+    state.ensure_instance_icon(&cfg.id);
+    if let Some(tex) = state.instance_icons.get(&cfg.id) {
+        ui.add(
+            egui::Image::new((tex.id(), egui::vec2(size, size)))
+                .corner_radius(CornerRadius::same(if is_studio(ui.ctx()) { 12 } else { 8 })),
+        );
+    } else {
+        render_instance_thumbnail(ui, size, &cfg.name, cfg.loader_badge(), false);
+    }
+}
+
+fn studio_hero(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
+    let running = state.playing.get(&cfg.id).copied().unwrap_or(false);
+    let installing = state.busy_install.contains_key(&cfg.id);
+    let eco = cfg.boost_mode.unwrap_or(state.config.boost_mode);
+    let radius = CornerRadius::same(metrics::STUDIO_CARD_RADIUS);
+
+    let hero_shot = state
+        .screenshots
+        .iter()
+        .find(|s| s.instance_id == cfg.id)
+        .map(|s| s.path.clone());
+    if let Some(path) = &hero_shot {
+        state.ensure_screenshot_thumb(path);
+    }
+    let hero_tex = hero_shot
+        .as_ref()
+        .and_then(|path| state.screenshot_thumbnails.get(path).cloned());
+
+    let frame_resp = egui::Frame::new()
+        .fill(p.elevated)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .corner_radius(radius)
+        .inner_margin(egui::Margin::same(0))
+        .show(ui, |ui| {
+            let banner_w = ui.available_width();
+            let banner_h = 124.0_f32;
+            let (banner_rect, _) =
+                ui.allocate_exact_size(egui::vec2(banner_w, banner_h), egui::Sense::hover());
+            let top_corners = CornerRadius {
+                nw: metrics::STUDIO_CARD_RADIUS,
+                ne: metrics::STUDIO_CARD_RADIUS,
+                sw: 0,
+                se: 0,
+            };
+            let painter = ui.painter().with_clip_rect(banner_rect);
+            if let Some(tex) = hero_tex {
+                let native = tex.size_vec2();
+                let scale = (banner_rect.width() / native.x).max(banner_rect.height() / native.y);
+                let draw_rect = egui::Rect::from_center_size(banner_rect.center(), native * scale);
+                painter.image(
+                    tex.id(),
+                    draw_rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                let scrim = if p.is_light {
+                    Color32::from_rgba_unmultiplied(15, 20, 32, 118)
+                } else {
+                    Color32::from_rgba_unmultiplied(10, 12, 18, 138)
+                };
+                painter.rect_filled(banner_rect, top_corners, scrim);
+            } else {
+                painter.rect_filled(banner_rect, top_corners, p.elevated2);
+                let glow_center = egui::pos2(
+                    banner_rect.left() + banner_rect.width() * 0.22,
+                    banner_rect.top() + banner_rect.height() * 0.15,
+                );
+                painter.circle_filled(
+                    glow_center,
+                    banner_rect.width() * 0.34,
+                    p.accent
+                        .gamma_multiply(if p.is_light { 0.18 } else { 0.22 }),
+                );
+                let glow2_center = egui::pos2(
+                    banner_rect.right() - banner_rect.width() * 0.14,
+                    banner_rect.bottom(),
+                );
+                painter.circle_filled(
+                    glow2_center,
+                    banner_rect.width() * 0.26,
+                    p.accent_hover
+                        .gamma_multiply(if p.is_light { 0.12 } else { 0.14 }),
+                );
+            }
+
+            let over_text = if hero_shot.is_some() {
+                Color32::from_rgb(246, 248, 252)
+            } else {
+                p.text
+            };
+            let over_sub = if hero_shot.is_some() {
+                Color32::from_rgb(212, 218, 232)
+            } else {
+                p.text2
+            };
+
+            let inner_banner = banner_rect.shrink2(egui::vec2(20.0, 16.0));
+            let mut banner_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("studio-hero-banner", &cfg.id))
+                    .max_rect(inner_banner),
+            );
+            banner_ui.horizontal_centered(|ui| {
+                draw_instance_avatar(state, ui, cfg, 60.0);
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&cfg.name)
+                                .size(24.0)
+                                .strong()
+                                .color(over_text),
+                        );
+                        if eco {
+                            crate::ui::components::badge_boost(ui, "Eco Mode");
+                        }
+                        if running || installing {
+                            let (status_text, dot_color) = if running {
+                                ("• Running", Color32::from_rgb(34, 197, 94))
+                            } else {
+                                ("• Preparing", Color32::from_rgb(251, 146, 60))
+                            };
+                            ui.label(RichText::new(status_text).size(12.0).color(dot_color));
+                        }
+                    });
+                    ui.label(
+                        RichText::new(format!(
+                            "Minecraft {} · {}",
+                            cfg.minecraft_version,
+                            cfg.loader_badge()
+                        ))
+                        .size(13.0)
+                        .color(over_sub),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let pin_label = if cfg.pinned { "★ Pinned" } else { "☆ Pin" };
+                    if crate::ui::components::secondary_button(ui, pin_label).clicked() {
+                        state.toggle_pin_instance(&cfg.id);
+                    }
+                });
+            });
+
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(20, 14))
+                .show(ui, |ui| {
+                    let default_ram = ui.ctx().data_mut(|data| {
+                        *data.get_temp_mut_or_insert_with(
+                            egui::Id::new("home-default-memory"),
+                            || {
+                                (
+                                    crate::utils::system::default_max_memory_mb(),
+                                    crate::utils::system::default_boost_max_memory_mb(),
+                                )
+                            },
+                        )
+                    });
+                    let ram = crate::utils::system::game_memory_limit_mb(
+                        cfg.memory_max_mb,
+                        eco,
+                        default_ram.0,
+                        default_ram.1,
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 24.0;
+                        stat(
+                            ui,
+                            "Mods",
+                            &state
+                                .mod_counts
+                                .get(&cfg.id)
+                                .copied()
+                                .unwrap_or(0)
+                                .to_string(),
+                        );
+                        stat(ui, "Memory", &format!("{:.1} GB", ram as f64 / 1024.0));
+                        stat(
+                            ui,
+                            "Last played",
+                            &format_last_played(cfg.last_played_at.as_deref()),
+                        );
+                        stat(
+                            ui,
+                            "Playtime",
+                            &crate::ui::theme::format_playtime(cfg.play_time_secs),
+                        );
+                        if state.instance_update_count() > 0 {
+                            crate::ui::components::badge_accent(
+                                ui,
+                                &format!("{} update(s)", state.instance_update_count()),
+                            );
+                        }
+                    });
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_enabled_ui(!running && !installing, |ui| {
+                            let play_text = if running {
+                                "Game is running"
+                            } else if installing {
+                                "Preparing..."
+                            } else {
+                                "▶ Play Minecraft"
+                            };
+                            let btn = ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(play_text)
+                                            .size(14.5)
+                                            .strong()
+                                            .color(p.accent_text),
+                                    )
+                                    .fill(p.accent)
+                                    .corner_radius(CornerRadius::same(
+                                        metrics::STUDIO_CONTROL_RADIUS,
+                                    ))
+                                    .min_size(egui::vec2(190.0, 40.0)),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if btn.clicked() {
+                                crate::app::tasks::play_instance(state, cfg.id.clone());
+                            }
+                            crate::ui::tour::register_anchor(
+                                ui.ctx(),
+                                crate::ui::tour::TourAnchor::HomePlay,
+                                btn.rect,
+                            );
+                        });
+                        let folder_resp = open_folder_split_button(
+                            ui,
+                            "studio-home-folder",
+                            &state.instances.game_dir(&cfg.id),
+                            None,
+                            "Open Folder",
+                        );
+                        let _ = folder_resp;
+                        if crate::ui::components::secondary_button(ui, "Mods & packs").clicked() {
+                            state.set_page(Page::Library);
+                        }
+                        if crate::ui::components::secondary_button(ui, "Worlds & backups").clicked()
+                        {
+                            state.set_page(Page::Worlds);
+                        }
+                        if crate::ui::components::secondary_button(ui, "Instance settings")
+                            .clicked()
+                        {
+                            state.edit_instance = Some(cfg.clone());
+                        }
+                    });
+                    render_quick_join_servers(state, cfg, ui, running || installing);
+                    render_playtime_sparkline(cfg, ui);
+                    if let Some((phase, completed, total)) = state.busy_install.get(&cfg.id) {
+                        ui.add_space(8.0);
+                        thin_progress(ui, (*total > 1).then(|| *completed as f32 / *total as f32));
+                        ui.label(
+                            RichText::new(if *total > 1 {
+                                format!("{phase} · {completed}/{total}")
+                            } else {
+                                phase.clone()
+                            })
+                            .size(12.0)
+                            .color(p.text2),
+                        );
+                    }
+                });
+        });
+    let r = frame_resp.response.rect;
+    ui.painter().line_segment(
+        [
+            egui::pos2(r.left() + 14.0, r.top() + 1.0),
+            egui::pos2(r.right() - 14.0, r.top() + 1.0),
+        ],
+        Stroke::new(
+            1.0_f32,
+            if p.is_light {
+                Color32::from_white_alpha(150)
+            } else {
+                Color32::from_white_alpha(26)
+            },
+        ),
+    );
+}
+
+fn render_quick_join_servers(
+    state: &mut AppState,
+    cfg: &InstanceConfig,
+    ui: &mut egui::Ui,
+    busy: bool,
+) {
+    let p = palette(ui.ctx());
+    if !state.saved_servers.contains_key(&cfg.id) {
+        state.refresh_saved_servers(&cfg.id);
+    }
+    let servers: Vec<_> = state
+        .saved_servers
+        .get(&cfg.id)
+        .map(|list| list.iter().take(4).cloned().collect())
+        .unwrap_or_default();
+    if servers.is_empty() {
+        return;
+    }
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new("Quick join:")
+                .size(type_scale::MICRO)
+                .strong()
+                .color(p.muted),
+        );
+        for server in &servers {
+            let pt = cfg.server_playtime(&server.ip);
+            let label = if pt >= 60 {
+                format!(
+                    "▶ {} · {}",
+                    server.name,
+                    crate::ui::theme::format_playtime(pt)
+                )
+            } else {
+                format!("▶ {}", server.name)
+            };
+            ui.add_enabled_ui(!busy, |ui| {
+                if crate::ui::components::compact_secondary_button(ui, &label)
+                    .on_hover_text(format!("Direct join {} ({})", server.name, server.ip))
+                    .clicked()
+                {
+                    crate::app::tasks::play_instance_server(
+                        state,
+                        cfg.id.clone(),
+                        server.ip.clone(),
+                    );
+                }
+            });
+        }
+        if crate::ui::components::compact_secondary_button(ui, "All servers →").clicked() {
+            state.set_page(Page::Servers);
+        }
+    });
+}
+
+fn render_playtime_sparkline(cfg: &InstanceConfig, ui: &mut egui::Ui) {
+    if cfg.recent_sessions.is_empty() {
+        return;
+    }
+    let p = palette(ui.ctx());
+    let sessions: Vec<_> = cfg.recent_sessions.iter().rev().take(10).rev().collect();
+    let max_secs = sessions
+        .iter()
+        .map(|s| s.duration_secs)
+        .max()
+        .unwrap_or(1)
+        .max(60);
+
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new("Recent sessions:")
+                .size(type_scale::MICRO)
+                .strong()
+                .color(p.muted),
+        );
+        let bar_w = 8.0_f32;
+        let gap = 3.0_f32;
+        let total_w = sessions.len() as f32 * (bar_w + gap);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(total_w, 20.0), egui::Sense::hover());
+        for (idx, session) in sessions.iter().enumerate() {
+            let frac = (session.duration_secs as f32 / max_secs as f32).clamp(0.18, 1.0);
+            let h = (rect.height() * frac).max(4.0);
+            let x = rect.left() + idx as f32 * (bar_w + gap);
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(x, rect.bottom() - h),
+                egui::pos2(x + bar_w, rect.bottom()),
+            );
+            let alpha = if idx + 1 == sessions.len() { 235 } else { 155 };
+            ui.painter().rect_filled(
+                bar,
+                2,
+                Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), alpha),
+            );
+        }
+        if let Some(last) = sessions.last() {
+            let summary = match &last.target {
+                Some(target) => format!(
+                    "Last: {} ({target})",
+                    crate::ui::theme::format_playtime(last.duration_secs)
+                ),
+                None => format!(
+                    "Last: {}",
+                    crate::ui::theme::format_playtime(last.duration_secs)
+                ),
+            };
+            resp.on_hover_text(format!(
+                "{} recorded sessions · {summary}",
+                cfg.recent_sessions.len()
+            ));
+            ui.label(
+                RichText::new(summary)
+                    .size(type_scale::MICRO)
+                    .color(p.text2),
+            );
+        }
+    });
+}
+
 fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     let running = state.playing.get(&cfg.id).copied().unwrap_or(false);
     let installing = state.busy_install.contains_key(&cfg.id);
     let eco = cfg.boost_mode.unwrap_or(state.config.boost_mode);
@@ -92,9 +537,9 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
         ui.set_min_height(230.0);
         ui.spacing_mut().item_spacing.y = 5.0;
         ui.horizontal(|ui| {
-            render_instance_thumbnail(ui, 50.0, &cfg.name, cfg.loader.display_name(), false);
+            draw_instance_avatar(state, ui, cfg, 50.0);
             ui.add_space(10.0);
-            let identity_width = (ui.available_width() - 90.0).max(120.0);
+            let identity_width = (ui.available_width() - 110.0).max(120.0);
             ui.allocate_ui_with_layout(
                 egui::vec2(identity_width, 50.0),
                 egui::Layout::top_down(egui::Align::LEFT),
@@ -103,11 +548,14 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(&cfg.name).size(21.0).strong().color(TEXT),
+                                RichText::new(&cfg.name).size(21.0).strong().color(p.text),
                             )
                             .truncate(),
                         )
                         .on_hover_text(&cfg.name);
+                        if cfg.pinned {
+                            ui.label(RichText::new("★").size(14.0).color(p.accent));
+                        }
                         if eco {
                             crate::ui::components::badge_boost(ui, "Eco Mode");
                         }
@@ -116,21 +564,39 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
                         RichText::new(format!(
                             "Minecraft {} · {}",
                             cfg.minecraft_version,
-                            cfg.loader.display_name()
+                            cfg.loader_badge()
                         ))
                         .size(12.0)
-                        .color(TEXT2),
+                        .color(p.text2),
                     );
                 },
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.scope(|ui| {
+                    let corner = if is_studio(ui.ctx()) {
+                        CornerRadius::same(control_radius(ui.ctx()))
+                    } else {
+                        CornerRadius::ZERO
+                    };
                     let widgets = &mut ui.style_mut().visuals.widgets;
-                    widgets.inactive.corner_radius = CornerRadius::ZERO;
-                    widgets.hovered.corner_radius = CornerRadius::ZERO;
-                    widgets.active.corner_radius = CornerRadius::ZERO;
-                    widgets.open.corner_radius = CornerRadius::ZERO;
+                    widgets.inactive.corner_radius = corner;
+                    widgets.hovered.corner_radius = corner;
+                    widgets.active.corner_radius = corner;
+                    widgets.open.corner_radius = corner;
                     let menu_resp = ui.menu_button("More", |ui| {
+                        if square_action_button(
+                            ui,
+                            if cfg.pinned {
+                                "Unpin instance"
+                            } else {
+                                "Pin instance"
+                            },
+                        )
+                        .clicked()
+                        {
+                            state.toggle_pin_instance(&cfg.id);
+                            ui.close();
+                        }
                         if square_action_button(ui, "Open game folder").clicked() {
                             let _ = open::that(state.instances.game_dir(&cfg.id));
                             ui.close();
@@ -244,7 +710,7 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
                     cfg.memory_max_mb as f64 / 1024.0
                 ))
                 .size(11.0)
-                .color(crate::ui::theme::MUTED),
+                .color(p.muted),
             );
         }
         ui.add_space(10.0);
@@ -257,6 +723,11 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
                 "▶ Play Minecraft"
             };
             let play_btn = hero_play_button(ui, play_text);
+            crate::ui::tour::register_anchor(
+                ui.ctx(),
+                crate::ui::tour::TourAnchor::HomePlay,
+                play_btn.rect,
+            );
             if play_btn
                 .on_hover_text(if running {
                     "Game is currently running"
@@ -277,7 +748,7 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
                     phase.clone()
                 })
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
             );
         }
         ui.add_space(8.0);
@@ -305,12 +776,28 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
                 state.edit_instance = Some(cfg.clone());
             }
         });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            open_folder_split_button(
+                ui,
+                "classic-home-folder",
+                &state.instances.game_dir(&cfg.id),
+                None,
+                "Open Folder",
+            );
+        });
+        render_quick_join_servers(state, cfg, ui, running || installing);
+        render_playtime_sparkline(cfg, ui);
     });
 }
 
 fn hero_play_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let p = crate::ui::theme::palette(ui.ctx());
-    let corner = CornerRadius::ZERO;
+    let p = palette(ui.ctx());
+    let corner = if is_studio(ui.ctx()) {
+        CornerRadius::same(control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
     let width = ui.available_width();
     ui.scope(|ui| {
         let widgets = &mut ui.style_mut().visuals.widgets;
@@ -327,11 +814,16 @@ fn hero_play_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         widgets.active.corner_radius = corner;
         ui.style_mut().spacing.button_padding = egui::vec2(16.0, 10.0);
         ui.add(
-            egui::Button::new(RichText::new(text).size(type_scale::BODY).strong())
-                .wrap_mode(egui::TextWrapMode::Extend)
-                .min_size(egui::vec2(width, 42.0))
-                .fill(p.accent)
-                .corner_radius(corner),
+            egui::Button::new(
+                RichText::new(text)
+                    .size(type_scale::BODY)
+                    .strong()
+                    .color(p.accent_text),
+            )
+            .wrap_mode(egui::TextWrapMode::Extend)
+            .min_size(egui::vec2(width, 42.0))
+            .fill(p.accent)
+            .corner_radius(corner),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
     })
@@ -339,18 +831,22 @@ fn hero_play_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 fn action_card_button(ui: &mut egui::Ui, text: &str, size: egui::Vec2) -> egui::Response {
-    let p = crate::ui::theme::palette(ui.ctx());
-    let corner = CornerRadius::ZERO;
+    let p = palette(ui.ctx());
+    let corner = if is_studio(ui.ctx()) {
+        CornerRadius::same(control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
     ui.scope(|ui| {
         let widgets = &mut ui.style_mut().visuals.widgets;
         widgets.inactive.bg_fill = p.elevated2;
         widgets.hovered.bg_fill = p.hover;
         widgets.active.bg_fill = p.hover;
-        widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
-        widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
-        widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
+        widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
         widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, p.border);
-        widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, p.border.lerp_to_gamma(TEXT, 0.3));
+        widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, p.border.lerp_to_gamma(p.text, 0.3));
         widgets.inactive.corner_radius = corner;
         widgets.hovered.corner_radius = corner;
         ui.style_mut().spacing.button_padding = egui::vec2(6.0, 4.0);
@@ -366,6 +862,7 @@ fn action_card_button(ui: &mut egui::Ui, text: &str, size: egui::Vec2) -> egui::
 }
 
 fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     let search_q = state.home_instance_search.trim().to_lowercase();
     let filtered: Vec<_> = state
         .instance_list
@@ -376,11 +873,7 @@ fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
             } else {
                 inst.name.to_lowercase().contains(&search_q)
                     || inst.minecraft_version.to_lowercase().contains(&search_q)
-                    || inst
-                        .loader
-                        .display_name()
-                        .to_lowercase()
-                        .contains(&search_q)
+                    || inst.loader_badge().to_lowercase().contains(&search_q)
             }
         })
         .cloned()
@@ -391,7 +884,7 @@ fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Your instances")
                 .size(17.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         badge(ui, &filtered.len().to_string());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -432,7 +925,7 @@ fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
                     "No instances match \"{}\"",
                     state.home_instance_search
                 ))
-                .color(TEXT2),
+                .color(p.text2),
             );
             if square_action_button(ui, "Clear search")
                 .on_hover_text("Clear search query")
@@ -454,7 +947,8 @@ fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
         };
         egui::ScrollArea::vertical()
             .id_salt("home-instances-grid")
-            .max_height(280.0)
+            .min_scrolled_height(240.0)
+            .max_height(320.0)
             .show(ui, |ui| {
                 for chunk in filtered.chunks(count) {
                     ui.columns(count, |columns| {
@@ -470,7 +964,8 @@ fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
     } else {
         egui::ScrollArea::vertical()
             .id_salt("home-instance-list")
-            .max_height(260.0)
+            .min_scrolled_height(240.0)
+            .max_height(320.0)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 for instance in &filtered {
@@ -487,7 +982,7 @@ fn render_instance_banner_card(
     instance: &InstanceConfig,
     is_selected: bool,
 ) {
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     let card_height = 96.0_f32;
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), card_height),
@@ -499,11 +994,15 @@ fn render_instance_banner_card(
     } else {
         p.elevated
     };
-    let border_stroke = Stroke::new(1.0_f32, p.border);
+    let border_stroke = Stroke::new(1.0_f32, if is_selected { p.accent } else { p.border });
 
-    let card_corner = CornerRadius::same(metrics::CARD_RADIUS);
+    let card_corner = CornerRadius::same(card_radius(ui.ctx()));
     let pill_corner = CornerRadius::same(metrics::PILL_RADIUS);
-    let btn_corner = CornerRadius::ZERO;
+    let btn_corner = if is_studio(ui.ctx()) {
+        CornerRadius::same(control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
 
     ui.painter().rect_filled(rect, card_corner, fill);
 
@@ -603,12 +1102,17 @@ fn render_instance_banner_card(
     let text_painter = ui.painter().with_clip_rect(clip_rect);
 
     let text_y = rect.top() + 14.0;
+    let display_name = if instance.pinned {
+        format!("★ {}", instance.name)
+    } else {
+        instance.name.clone()
+    };
     text_painter.text(
         egui::pos2(content_left, text_y),
         egui::Align2::LEFT_TOP,
-        &instance.name,
+        display_name,
         egui::FontId::proportional(15.0),
-        TEXT,
+        p.text,
     );
 
     let badges_y = text_y + 22.0;
@@ -616,7 +1120,7 @@ fn render_instance_banner_card(
     let badges_text = format!(
         "Minecraft {} · {}{}",
         instance.minecraft_version,
-        instance.loader.display_name(),
+        instance.loader_badge(),
         if eco { " · Eco" } else { "" }
     );
     text_painter.text(
@@ -624,7 +1128,7 @@ fn render_instance_banner_card(
         egui::Align2::LEFT_TOP,
         badges_text,
         egui::FontId::proportional(type_scale::CAPTION),
-        TEXT2,
+        p.text2,
     );
 
     let stats_y = badges_y + 18.0;
@@ -639,7 +1143,7 @@ fn render_instance_banner_card(
         egui::Align2::LEFT_TOP,
         stats_text,
         egui::FontId::proportional(type_scale::MICRO),
-        MUTED,
+        p.muted,
     );
 
     crate::ui::components::focus_ring(ui, &resp, &format!("Select {}", instance.name));
@@ -666,7 +1170,7 @@ fn render_instance_banner_card(
 }
 
 fn view_toggle_btn(ui: &mut egui::Ui, active: bool, icon: &str, tooltip: &str) -> egui::Response {
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     let theme = crate::ui::theme::current_theme(ui.ctx());
     let size = egui::vec2(32.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -686,9 +1190,13 @@ fn view_toggle_btn(ui: &mut egui::Ui, active: bool, icon: &str, tooltip: &str) -
         }
     } else {
         let bg = if resp.hovered() { p.hover } else { p.elevated2 };
-        (bg, Stroke::new(1.0_f32, p.border), TEXT2)
+        (bg, Stroke::new(1.0_f32, p.border), p.text2)
     };
-    let corner = CornerRadius::ZERO;
+    let corner = if is_studio(ui.ctx()) {
+        CornerRadius::same(control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
     ui.painter()
         .rect(rect, corner, fill, stroke, egui::StrokeKind::Inside);
     ui.painter().text(
@@ -708,7 +1216,7 @@ fn render_instance_list_row(
     instance: &InstanceConfig,
     is_selected: bool,
 ) {
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     let row_height = 68.0_f32;
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), row_height),
@@ -719,10 +1227,14 @@ fn render_instance_list_row(
     } else {
         p.elevated
     };
-    let border_stroke = Stroke::new(1.0_f32, p.border);
-    let card_corner = CornerRadius::same(metrics::CARD_RADIUS);
+    let border_stroke = Stroke::new(1.0_f32, if is_selected { p.accent } else { p.border });
+    let card_corner = CornerRadius::same(card_radius(ui.ctx()));
     let thumb_corner = CornerRadius::same(6);
-    let btn_corner = CornerRadius::ZERO;
+    let btn_corner = if is_studio(ui.ctx()) {
+        CornerRadius::same(control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
     ui.painter().rect(
         rect,
         card_corner,
@@ -782,27 +1294,53 @@ fn render_instance_list_row(
     let installing = state.busy_install.contains_key(&instance.id);
     let eco = instance.boost_mode.unwrap_or(state.config.boost_mode);
 
-    ui.scope_builder(egui::UiBuilder::new().max_rect(menu_btn_rect), |ui| {
-        let p = crate::ui::theme::palette(ui.ctx());
+    let mut menu_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("home-row-menu", &instance.id))
+            .max_rect(menu_btn_rect),
+    );
+    {
+        let ui = &mut menu_ui;
+        let p = palette(ui.ctx());
         let widgets = &mut ui.style_mut().visuals.widgets;
         widgets.inactive.bg_fill = p.elevated2;
         widgets.hovered.bg_fill = p.hover;
         widgets.active.bg_fill = p.hover;
-        widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
-        widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
-        widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
+        widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
         widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, p.border);
-        widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, p.border.lerp_to_gamma(TEXT, 0.3));
+        widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, p.border.lerp_to_gamma(p.text, 0.3));
         widgets.inactive.corner_radius = btn_corner;
         widgets.hovered.corner_radius = btn_corner;
         ui.style_mut().spacing.button_padding = egui::vec2(4.0, 4.0);
         let menu_resp = ui.menu_button("•••", |ui| {
+            if square_action_button(
+                ui,
+                if instance.pinned {
+                    "Unpin instance"
+                } else {
+                    "Pin instance"
+                },
+            )
+            .clicked()
+            {
+                state.toggle_pin_instance(&instance.id);
+                ui.close();
+            }
             if square_action_button(ui, "Edit instance").clicked() {
                 state.edit_instance = Some(instance.clone());
                 ui.close();
             }
             if square_action_button(ui, "Open game folder").clicked() {
                 let _ = open::that(state.instances.game_dir(&instance.id));
+                ui.close();
+            }
+            if square_action_button(ui, "Open mods folder").clicked() {
+                let _ = crate::ui::components::open_instance_subfolder(
+                    &state.instances.game_dir(&instance.id),
+                    Some("mods"),
+                );
                 ui.close();
             }
             if square_action_button(ui, "View logs").clicked() {
@@ -835,7 +1373,7 @@ fn render_instance_list_row(
             }
         });
         menu_resp.response.on_hover_text("Instance options");
-    });
+    }
 
     let play_btn_size = 32.0_f32;
     let play_btn_rect = egui::Rect::from_center_size(
@@ -892,25 +1430,30 @@ fn render_instance_list_row(
     );
     let text_painter = ui.painter().with_clip_rect(clip_rect);
 
+    let display_name = if instance.pinned {
+        format!("★ {}", instance.name)
+    } else {
+        instance.name.clone()
+    };
     text_painter.text(
         egui::pos2(text_start_x, rect.center().y - 17.0),
         egui::Align2::LEFT_CENTER,
-        &instance.name,
+        display_name,
         egui::FontId::proportional(15.0),
-        TEXT,
+        p.text,
     );
 
     let sub_text = format!(
         "Minecraft {} · {}",
         instance.minecraft_version,
-        instance.loader.display_name(),
+        instance.loader_badge(),
     );
     text_painter.text(
         egui::pos2(text_start_x, rect.center().y + 1.0),
         egui::Align2::LEFT_CENTER,
         sub_text,
         egui::FontId::proportional(type_scale::CAPTION),
-        TEXT2,
+        p.text2,
     );
 
     let mods = state.mod_counts.get(&instance.id).copied().unwrap_or(0);
@@ -924,7 +1467,7 @@ fn render_instance_list_row(
         egui::Align2::LEFT_CENTER,
         stats_text,
         egui::FontId::proportional(type_scale::MICRO),
-        MUTED,
+        p.muted,
     );
 
     crate::ui::components::focus_ring(ui, &resp, &format!("Select {}", instance.name));
@@ -953,13 +1496,14 @@ fn render_instance_list_row(
 }
 
 fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new("Latest screenshot")
                     .size(17.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(first_shot) = state
@@ -975,6 +1519,15 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                         .clicked()
                     {
                         state.open_screenshot(&first_shot.path);
+                    }
+                    if crate::ui::components::compact_secondary_button(ui, "Copy")
+                        .on_hover_text("Copy screenshot image to clipboard")
+                        .clicked()
+                    {
+                        match crate::utils::system::copy_image_file_to_clipboard(&first_shot.path) {
+                            Ok(()) => state.notify("Screenshot copied to clipboard!"),
+                            Err(err) => state.fail(err),
+                        }
                     }
                 }
                 if open_gallery_button(ui)
@@ -1150,7 +1703,7 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                         egui::Align2::CENTER_CENTER,
                         format!("+{overflow}"),
                         egui::FontId::proportional(12.0),
-                        TEXT2,
+                        p.text2,
                     );
                     if resp
                         .on_hover_text(format!("+{overflow} more screenshots · Open gallery"))
@@ -1170,7 +1723,7 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                     date.format("%b %d at %I:%M %p")
                 ))
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
             );
         } else {
             ui.add_space(28.0);
@@ -1178,15 +1731,15 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                 ui.label(
                     RichText::new("Keep a moment from your world")
                         .size(18.0)
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 ui.label(
-                    RichText::new("Press F2 while playing to take a screenshot.").color(TEXT2),
+                    RichText::new("Press F2 while playing to take a screenshot.").color(p.text2),
                 );
                 ui.label(
                     RichText::new("You'll find it here when you come back.")
                         .size(12.0)
-                        .color(MUTED),
+                        .color(p.muted),
                 );
             });
             ui.add_space(40.0);
@@ -1195,16 +1748,20 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
 }
 
 fn open_gallery_button(ui: &mut egui::Ui) -> egui::Response {
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(116.0, 30.0), egui::Sense::click());
     let (bg, border, fg) = if resp.is_pointer_button_down_on() {
-        (p.hover.lerp_to_gamma(p.accent, 0.12), p.border, TEXT)
+        (p.hover.lerp_to_gamma(p.accent, 0.12), p.border, p.text)
     } else if resp.hovered() {
-        (p.hover, p.border.lerp_to_gamma(TEXT, 0.30), Color32::WHITE)
+        (p.hover, p.border.lerp_to_gamma(p.text, 0.30), p.text)
     } else {
-        (p.elevated2, p.border, TEXT)
+        (p.elevated2, p.border, p.text)
     };
-    let corner = CornerRadius::ZERO;
+    let corner = if is_studio(ui.ctx()) {
+        CornerRadius::same(control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
     ui.painter().rect(
         rect,
         corner,

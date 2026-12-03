@@ -135,6 +135,7 @@ mod tests {
             natives: None,
             extract: None,
             url: None,
+            local: false,
         };
         assert!(!library_applies(&lib));
     }
@@ -148,6 +149,7 @@ mod tests {
             natives: None,
             extract: None,
             url: None,
+            local: false,
         };
         let cp = build_classpath(
             &[

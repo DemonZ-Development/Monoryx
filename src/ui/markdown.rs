@@ -1,4 +1,3 @@
-use crate::ui::theme::{BORDER, ELEVATED2, MUTED, TEXT, TEXT2};
 use egui::{RichText, Stroke};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -792,6 +791,7 @@ fn parse_inline_with_refs(
 }
 
 pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
+    let p = crate::ui::theme::palette(ui.ctx());
     let mut selected_image = None;
     for block in blocks {
         match block {
@@ -810,15 +810,18 @@ pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
                 for (indent, spans) in items {
                     ui.horizontal_wrapped(|ui| {
                         ui.add_space((*indent as f32).min(36.0));
-                        ui.label(RichText::new("•").color(TEXT2));
+                        ui.label(RichText::new("•").color(p.text2));
                         draw_spans(ui, spans, 12.5, false, &mut selected_image);
                     });
                 }
             }
             Block::Quote(spans) => {
                 egui::Frame::new()
-                    .fill(ELEVATED2)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(p.elevated2)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .corner_radius(egui::CornerRadius::same(crate::ui::theme::control_radius(
+                        ui.ctx(),
+                    )))
                     .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         draw_inline(ui, spans, 12.5, false, &mut selected_image);
@@ -826,13 +829,16 @@ pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
             }
             Block::Code(code) => {
                 egui::Frame::new()
-                    .fill(ELEVATED2)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(p.elevated2)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .corner_radius(egui::CornerRadius::same(crate::ui::theme::control_radius(
+                        ui.ctx(),
+                    )))
                     .inner_margin(egui::Margin::symmetric(12, 9))
                     .show(ui, |ui| {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(code).monospace().size(12.0).color(TEXT2),
+                                RichText::new(code).monospace().size(12.0).color(p.text2),
                             )
                             .selectable(true)
                             .wrap(),
@@ -878,13 +884,15 @@ fn draw_spans(
     strong: bool,
     selected_image: &mut Option<String>,
 ) {
+    let p = crate::ui::theme::palette(ui.ctx());
     for span in spans {
         match span {
             Span::Text(value, bold, italic, code) => {
-                let mut text =
-                    RichText::new(value)
-                        .size(size)
-                        .color(if strong { TEXT } else { TEXT2 });
+                let mut text = RichText::new(value).size(size).color(if strong || *bold {
+                    p.text
+                } else {
+                    p.text2
+                });
                 if strong || *bold {
                     text = text.strong();
                 }
@@ -892,7 +900,7 @@ fn draw_spans(
                     text = text.italics();
                 }
                 if *code {
-                    text = text.monospace().background_color(ELEVATED2);
+                    text = text.monospace().background_color(p.elevated2);
                 }
                 ui.add(egui::Label::new(text).selectable(true));
             }
@@ -900,7 +908,7 @@ fn draw_spans(
                 if url.starts_with("https://") || url.starts_with("http://") {
                     ui.hyperlink_to(label, url);
                 } else {
-                    ui.label(RichText::new(label).size(size).color(MUTED));
+                    ui.label(RichText::new(label).size(size).color(p.muted));
                 }
             }
             Span::Image(label, url) => {

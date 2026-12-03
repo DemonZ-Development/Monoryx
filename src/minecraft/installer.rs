@@ -103,15 +103,36 @@ pub async fn install_version(
         if !library_applies(lib) {
             continue;
         }
+        if lib.local {
+            if let Some((path, _)) = artifact_location(lib, LIBRARIES_BASE) {
+                let dest = crate::utils::fs::safe_join(&libraries_dir, &path)?;
+                if !dest.is_file() {
+                    return Err(MonoryxError::LoaderUnavailable(format!(
+                        "local custom library {} is missing at {}",
+                        lib.name,
+                        dest.display()
+                    )));
+                }
+            }
+            continue;
+        }
 
         if let Some(d) = &lib.downloads {
             if let Some(a) = &d.artifact {
                 let dest = crate::utils::fs::safe_join(&libraries_dir, &a.path)?;
-                lib_jobs.push(
-                    DownloadJob::new(&lib.name, &a.url, dest)
-                        .with_sha1(a.sha1.clone())
-                        .with_size(a.size),
-                );
+                if !a.url.trim().is_empty() {
+                    lib_jobs.push(
+                        DownloadJob::new(&lib.name, &a.url, dest)
+                            .with_sha1(a.sha1.clone())
+                            .with_size(a.size),
+                    );
+                } else if !dest.is_file() {
+                    return Err(MonoryxError::LoaderUnavailable(format!(
+                        "local library {} is missing at {}",
+                        lib.name,
+                        dest.display()
+                    )));
+                }
             }
 
             if let Some(natives) = &lib.natives {

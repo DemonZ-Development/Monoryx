@@ -1,6 +1,6 @@
 use crate::app::state::AppState;
 use crate::ui::components::{card_frame, content_primary_button, page_header};
-use crate::ui::theme::{format_bytes, palette, DANGER, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{format_bytes, palette};
 use egui::{CornerRadius, RichText, Stroke};
 
 const MAX_CONSOLE_LINES: usize = 400;
@@ -14,6 +14,7 @@ fn console_tail(logs: &str, limit: usize) -> Vec<&str> {
 }
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     page_header(
         ui,
         "Nexeu Servers",
@@ -25,9 +26,9 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 RichText::new("Connect your game panel")
                     .size(18.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
-            ui.label(RichText::new("Enter a client API key from the Nexeu game panel. It stays in memory until you disconnect or close MONORYX.").color(TEXT2));
+            ui.label(RichText::new("Enter a client API key from the Nexeu game panel. It stays in memory until you disconnect or close MONORYX.").color(p.text2));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add(
@@ -49,7 +50,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.hyperlink_to("Manage API keys", "https://game.nexeu.zip/");
         });
         if !state.nexeu.error.is_empty() {
-            ui.colored_label(DANGER, &state.nexeu.error);
+            ui.colored_label(p.danger, &state.nexeu.error);
         }
         return;
     }
@@ -65,7 +66,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         .and_then(serde_json::Value::as_str)
         .unwrap_or("Connected account");
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Connected as {name}")).color(TEXT2));
+        ui.label(RichText::new(format!("Connected as {name}")).color(p.text2));
         if ui.button("Refresh").clicked() {
             state.nexeu_refresh();
         }
@@ -81,7 +82,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         }
     });
     if !state.nexeu.error.is_empty() {
-        ui.colored_label(DANGER, &state.nexeu.error);
+        ui.colored_label(p.danger, &state.nexeu.error);
     }
     ui.add_space(10.0);
     if overview.servers.is_empty() {
@@ -113,10 +114,9 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     RichText::new(format!("SERVERS  {}", overview.servers.len()))
                         .size(11.0)
                         .strong()
-                        .color(MUTED),
+                        .color(p.muted),
                 );
                 ui.add_space(5.0);
-                let p = palette(ui.ctx());
                 for item in &overview.servers {
                     let selected = item.uuid == selected_id;
                     let response = egui::Frame::new()
@@ -129,13 +129,13 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             ui.set_min_width(sidebar_width - 24.0);
-                            ui.label(RichText::new(&item.name).strong().color(TEXT));
+                            ui.label(RichText::new(&item.name).strong().color(p.text));
                             ui.label(
                                 RichText::new(
                                     item.status.as_deref().unwrap_or("Status unavailable"),
                                 )
                                 .size(11.0)
-                                .color(TEXT2),
+                                .color(p.text2),
                             );
                         });
                     if ui
@@ -157,14 +157,19 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.set_min_width((ui.available_width() - 8.0).max(300.0));
             card_frame(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&server.name).size(21.0).strong().color(TEXT));
                     ui.label(
-                        RichText::new(server.status.as_deref().unwrap_or("Unknown")).color(TEXT2),
+                        RichText::new(&server.name)
+                            .size(21.0)
+                            .strong()
+                            .color(p.text),
+                    );
+                    ui.label(
+                        RichText::new(server.status.as_deref().unwrap_or("Unknown")).color(p.text2),
                     );
                 });
                 if let Some(description) = &server.description {
                     if !description.is_empty() {
-                        ui.label(RichText::new(description).color(TEXT2));
+                        ui.label(RichText::new(description).color(p.text2));
                     }
                 }
                 if let Some(allocation) = &server.allocation {
@@ -177,7 +182,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         ui.label(
                             RichText::new(format!("{}:{}", host, allocation.port.unwrap_or(25565)))
                                 .monospace()
-                                .color(TEXT2),
+                                .color(p.text2),
                         );
                     }
                 }
@@ -224,12 +229,11 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.add_space(10.0);
             card_frame(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Console").size(16.0).strong().color(TEXT));
+                    ui.label(RichText::new("Console").size(16.0).strong().color(p.text));
                     if ui.button("Refresh log").clicked() {
                         state.nexeu_load_logs(server.uuid.clone());
                     }
                 });
-                let p = palette(ui.ctx());
                 egui::Frame::new()
                     .fill(p.bg)
                     .stroke(Stroke::new(1.0_f32, p.border))
@@ -251,7 +255,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                                     RichText::new(line)
                                                         .monospace()
                                                         .size(11.5)
-                                                        .color(TEXT2),
+                                                        .color(p.text2),
                                                 )
                                                 .wrap(),
                                             );
@@ -263,7 +267,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                                 RichText::new(
                                                     "Refresh the log to view server output.",
                                                 )
-                                                .color(TEXT2),
+                                                .color(p.text2),
                                             )
                                             .wrap(),
                                         );
@@ -290,7 +294,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.add_space(10.0);
             card_frame(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Backups").size(16.0).strong().color(TEXT));
+                    ui.label(RichText::new("Backups").size(16.0).strong().color(p.text));
                     if ui.button("Refresh").clicked() {
                         state.nexeu_load_backups(server.uuid.clone());
                     }
@@ -300,27 +304,27 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 });
                 if let Some(backups) = &state.nexeu.backups {
                     if backups.is_empty() {
-                        ui.label(RichText::new("No backups yet.").color(TEXT2));
+                        ui.label(RichText::new("No backups yet.").color(p.text2));
                     }
                     for backup in backups {
                         ui.separator();
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&backup.name).strong().color(TEXT));
+                            ui.label(RichText::new(&backup.name).strong().color(p.text));
                             ui.label(
                                 RichText::new(if backup.is_successful == Some(true) {
                                     "Ready"
                                 } else {
                                     "Processing"
                                 })
-                                .color(TEXT2),
+                                .color(p.text2),
                             );
                             if let Some(bytes) = backup.bytes {
-                                ui.label(RichText::new(format_bytes(bytes)).color(TEXT2));
+                                ui.label(RichText::new(format_bytes(bytes)).color(p.text2));
                             }
                         });
                     }
                 } else {
-                    ui.label(RichText::new("Loading backups...").color(TEXT2));
+                    ui.label(RichText::new("Loading backups...").color(p.text2));
                 }
             });
         });
@@ -341,6 +345,7 @@ fn power_confirmation(state: &mut AppState, ctx: &egui::Context) {
     let Some((id, action)) = state.nexeu.pending_power.clone() else {
         return;
     };
+    let p = palette(ctx);
     let label = match action {
         "restart" => "Restart server?",
         "stop" => "Stop server?",
@@ -358,7 +363,7 @@ fn power_confirmation(state: &mut AppState, ctx: &egui::Context) {
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
-            ui.label(RichText::new(warning).color(DANGER));
+            ui.label(RichText::new(warning).color(p.danger));
             ui.horizontal(|ui| {
                 if crate::ui::components::danger_button(
                     ui,
@@ -384,8 +389,9 @@ fn power_confirmation(state: &mut AppState, ctx: &egui::Context) {
 }
 
 fn metric(ui: &mut egui::Ui, label: &str, value: &str) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
-        ui.label(RichText::new(label).size(10.5).color(MUTED));
-        ui.label(RichText::new(value).size(15.0).strong().color(TEXT));
+        ui.label(RichText::new(label).size(10.5).color(p.muted));
+        ui.label(RichText::new(value).size(15.0).strong().color(p.text));
     });
 }

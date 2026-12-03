@@ -1,17 +1,20 @@
 use crate::app::state::AppState;
 use crate::content::{ContentKind, InstalledEntry};
+use crate::instance::config::LoaderKind;
 use crate::ui::components::{
     badge, badge_accent, badge_ok, badge_warning, card_frame, compact_action_button_with_feedback,
     compact_danger_button, compact_hover_card_frame, compact_secondary_button,
-    content_primary_button, content_secondary_button, empty_state, page_header,
+    content_primary_button, content_secondary_button, empty_state, open_folder_split_button,
+    page_header,
 };
-use crate::ui::theme::{format_bytes, MUTED, TEXT, TEXT2, WARNING};
+use crate::ui::theme::{format_bytes, palette};
 use egui::RichText;
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     page_header(ui, "Library", "Content installed in the selected instance.");
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Instance:").strong().color(TEXT));
+        ui.label(RichText::new("Instance:").strong().color(p.text));
         let mut selection = state.selected_instance.clone();
         egui::ComboBox::from_id_salt("library-target-instance")
             .selected_text(
@@ -29,7 +32,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                             "{} · MC {} · {}",
                             instance.name,
                             instance.minecraft_version,
-                            instance.loader.display_name()
+                            instance.loader_badge()
                         ),
                     );
                 }
@@ -58,7 +61,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         version
                     ))
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
                 );
                 ui.label(
                     RichText::new(format!(
@@ -66,7 +69,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         cfg.minecraft_version
                     ))
                     .size(11.5)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
                 let busy = state.playing.get(&cfg.id).copied().unwrap_or(false)
                     || state
@@ -91,7 +94,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 state.loader_update_error
             ))
             .size(11.5)
-            .color(TEXT2),
+            .color(p.text2),
         );
     }
     ui.horizontal_wrapped(|ui| {
@@ -127,6 +130,47 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         }
     });
     ui.horizontal_wrapped(|ui| {
+        let (folder_sub, folder_btn, add_filter_name, add_exts): (&str, &str, &str, &[&str]) =
+            match state.library_filter {
+                ContentKind::Mod => ("mods", "Open mods/", "Mod JAR", &["jar"]),
+                ContentKind::Resourcepack => (
+                    "resourcepacks",
+                    "Open resourcepacks/",
+                    "Resource Pack",
+                    &["zip"],
+                ),
+                ContentKind::Shader => {
+                    ("shaderpacks", "Open shaderpacks/", "Shader Pack", &["zip"])
+                }
+            };
+        open_folder_split_button(
+            ui,
+            "library-open-folder",
+            &state.instances.game_dir(&cfg.id),
+            Some(folder_sub),
+            folder_btn,
+        );
+        if content_secondary_button(ui, "+ Add Local File...").clicked() {
+            if let Some(files) = rfd::FileDialog::new()
+                .add_filter(add_filter_name, add_exts)
+                .pick_files()
+            {
+                let mut added = 0usize;
+                for file in files {
+                    match crate::app::tasks::add_local_content_file(
+                        state,
+                        state.library_filter,
+                        &file,
+                    ) {
+                        Ok(_) => added += 1,
+                        Err(err) => state.fail(err),
+                    }
+                }
+                if added > 0 {
+                    state.notify(format!("Added {added} local file(s)"));
+                }
+            }
+        }
         if ui
             .add_enabled_ui(!state.updates_loading, |ui| {
                 content_secondary_button(ui, "Check updates")
@@ -196,6 +240,46 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             }
         });
     });
+
+    if state.library_filter == ContentKind::Mod
+        && matches!(cfg.loader, LoaderKind::Fabric | LoaderKind::Neoforge)
+    {
+        let has_all_perf = ["sodium", "lithium", "iris"].iter().all(|slug| {
+            state.library_entries.iter().any(|entry| {
+                entry.kind == ContentKind::Mod
+                    && (entry.project_slug.as_deref() == Some(*slug)
+                        || entry.file_name.to_ascii_lowercase().starts_with(slug))
+            })
+        });
+        if !has_all_perf {
+            ui.add_space(6.0);
+            card_frame(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("1-Click Performance & Shaders Pack")
+                                .size(13.5)
+                                .strong()
+                                .color(p.text),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Install Sodium, Lithium, and Iris Shaders from Modrinth for higher FPS and shader support.",
+                            )
+                            .size(11.5)
+                            .color(p.text2),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if content_primary_button(ui, "Install Sodium + Lithium + Iris").clicked() {
+                            crate::app::tasks::install_performance_bundle(state);
+                        }
+                    });
+                });
+            });
+        }
+    }
+
     if state.updates_loading {
         ui.horizontal(|ui| {
             ui.spinner();
@@ -203,10 +287,10 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         });
     }
     if state.updates_checked && !state.updates_summary.is_empty() {
-        ui.label(RichText::new(&state.updates_summary).color(TEXT2));
+        ui.label(RichText::new(&state.updates_summary).color(p.text2));
     }
     if !state.updates_error.is_empty() {
-        ui.colored_label(crate::ui::theme::DANGER, &state.updates_error);
+        ui.colored_label(p.danger, &state.updates_error);
     }
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
@@ -271,7 +355,12 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         return;
     }
     if state.library_view_hierarchy && state.library_filter == ContentKind::Mod {
-        ui.label(RichText::new("Shows which mods are required by other mods. Expand a mod to see its dependencies.").color(TEXT2));
+        ui.label(
+            RichText::new(
+                "Shows which mods are required by other mods. Expand a mod to see its dependencies.",
+            )
+            .color(p.text2),
+        );
         render_hierarchy_view(state, ui, &cfg);
         return;
     }
@@ -324,7 +413,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             source_summary
         ))
         .size(11.5)
-        .color(TEXT2),
+        .color(p.text2),
     );
     ui.add_space(2.0);
     for e in entries {
@@ -367,9 +456,10 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
 }
 
 fn entry_identity(ui: &mut egui::Ui, entry: &InstalledEntry) {
+    let p = palette(ui.ctx());
     ui.spacing_mut().item_spacing.y = 2.0;
     let title = entry.project_title.as_deref().unwrap_or(&entry.file_name);
-    ui.add(egui::Label::new(RichText::new(title).size(14.0).strong().color(TEXT)).truncate())
+    ui.add(egui::Label::new(RichText::new(title).size(14.0).strong().color(p.text)).truncate())
         .on_hover_text(title);
     let sub = match (title != entry.file_name, entry.size > 0) {
         (true, true) => Some(format!(
@@ -386,12 +476,13 @@ fn entry_identity(ui: &mut egui::Ui, entry: &InstalledEntry) {
         None => text,
     });
     if let Some(text) = sub {
-        ui.add(egui::Label::new(RichText::new(&text).size(11.0).color(TEXT2)).truncate())
+        ui.add(egui::Label::new(RichText::new(&text).size(11.0).color(p.text2)).truncate())
             .on_hover_text(text);
     }
 }
 
 fn entry_details(ui: &mut egui::Ui, entry: &InstalledEntry, has_update: bool) {
+    let p = palette(ui.ctx());
     ui.spacing_mut().item_spacing.y = 2.0;
     let source = if let Some(pid) = entry.project_id.as_deref() {
         if crate::curseforge::is_curseforge_slug(pid) {
@@ -403,18 +494,18 @@ fn entry_details(ui: &mut egui::Ui, entry: &InstalledEntry, has_update: bool) {
         "MANUAL"
     };
     let (status, color) = if has_update {
-        ("Update available", WARNING)
+        ("Update available", p.warning)
     } else if entry.enabled {
-        ("Enabled", TEXT2)
+        ("Enabled", p.text2)
     } else {
-        ("Disabled", MUTED)
+        ("Disabled", p.muted)
     };
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 16.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(RichText::new(source).size(10.5).strong().color(MUTED));
-            ui.label(RichText::new("·").size(10.5).color(MUTED));
+            ui.label(RichText::new(source).size(10.5).strong().color(p.muted));
+            ui.label(RichText::new("·").size(10.5).color(p.muted));
             ui.label(RichText::new(status).size(11.0).color(color));
         });
     });
@@ -568,6 +659,7 @@ fn render_hierarchy_view(
     ui: &mut egui::Ui,
     cfg: &crate::instance::config::InstanceConfig,
 ) {
+    let p = palette(ui.ctx());
     state.ensure_hierarchy();
     let hierarchy = match &state.cached_hierarchy {
         Some(h) => h.clone(),
@@ -581,15 +673,15 @@ fn render_hierarchy_view(
                     RichText::new("Missing dependencies")
                         .size(13.0)
                         .strong()
-                        .color(WARNING),
+                        .color(p.warning),
                 );
                 badge_warning(ui, &format!("{} Missing", hierarchy.all_missing.len()));
             });
             ui.add_space(4.0);
             for item in &hierarchy.all_missing {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("• {} requires", item.mod_name)).color(TEXT2));
-                    ui.label(RichText::new(&item.display_dep).strong().color(WARNING));
+                    ui.label(RichText::new(format!("• {} requires", item.mod_name)).color(p.text2));
+                    ui.label(RichText::new(&item.display_dep).strong().color(p.warning));
                     let dep_query = item.search_query.clone();
                     if ui.small_button("Search on Discover").clicked() {
                         state.search.query = dep_query;
@@ -607,7 +699,7 @@ fn render_hierarchy_view(
             RichText::new("PRIMARY MODS")
                 .size(11.0)
                 .strong()
-                .color(MUTED),
+                .color(p.muted),
         );
         badge(ui, &hierarchy.root_mods.len().to_string());
     });
@@ -618,7 +710,7 @@ fn render_hierarchy_view(
             ui.label(
                 RichText::new("No standalone mods detected.")
                     .size(12.0)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         });
     }
@@ -638,18 +730,18 @@ fn render_hierarchy_view(
                             RichText::new(&node.display_name)
                                 .size(14.0)
                                 .strong()
-                                .color(TEXT),
+                                .color(p.text),
                         );
                         if let Some(ver) = &e.version_number {
                             badge(ui, ver);
                         }
                     });
                     if node.display_name != e.file_name {
-                        ui.label(RichText::new(&e.file_name).size(11.0).color(MUTED));
+                        ui.label(RichText::new(&e.file_name).size(11.0).color(p.muted));
                     }
                     if !node.dependencies.is_empty() {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("↳ Depends on:").size(11.0).color(TEXT2));
+                            ui.label(RichText::new("↳ Depends on:").size(11.0).color(p.text2));
                             for dep in &node.dependencies {
                                 badge_ok(ui, dep);
                             }
@@ -657,7 +749,7 @@ fn render_hierarchy_view(
                     }
                     if !node.missing_dependencies.is_empty() {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("↳ Missing:").size(11.0).color(WARNING));
+                            ui.label(RichText::new("↳ Missing:").size(11.0).color(p.warning));
                             for m in &node.missing_dependencies {
                                 badge_warning(ui, m);
                             }
@@ -683,7 +775,7 @@ fn render_hierarchy_view(
                 RichText::new("SHARED LIBRARIES & APIS")
                     .size(11.0)
                     .strong()
-                    .color(MUTED),
+                    .color(p.muted),
             );
             badge(ui, &hierarchy.shared_libraries.len().to_string());
         });
@@ -699,7 +791,7 @@ fn render_hierarchy_view(
                                 RichText::new(&node.display_name)
                                     .size(14.0)
                                     .strong()
-                                    .color(TEXT),
+                                    .color(p.text),
                             );
                             if let Some(ver) = &e.version_number {
                                 badge(ui, ver);
@@ -718,7 +810,7 @@ fn render_hierarchy_view(
                             ui.label(
                                 RichText::new(format!("Required by: {used_summary}"))
                                     .size(11.0)
-                                    .color(TEXT2),
+                                    .color(p.text2),
                             );
                         }
                     });

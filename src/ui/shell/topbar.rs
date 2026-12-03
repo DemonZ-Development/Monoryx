@@ -1,11 +1,12 @@
 use crate::app::events::Page;
 use crate::app::state::AppState;
-use crate::ui::theme::{type_scale, Palette, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{type_scale, Palette};
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
 pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
     egui::TopBottomPanel::top("topbar")
         .exact_height(58.0)
+        .show_separator_line(false)
         .frame(
             egui::Frame::new()
                 .fill(theme.elevated)
@@ -23,6 +24,8 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                     account_chip(state, ctx, ui, theme);
                     ui.add_space(4.0);
                     activity_bell(state, ui, theme);
+                    ui.add_space(4.0);
+                    changelog_button(state, ui, theme);
                     ui.add_space(4.0);
                     if ctx.available_rect().width() >= 1180.0 {
                         search_pill(state, ui, theme);
@@ -45,7 +48,7 @@ fn brand(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, theme: Pa
         egui::Align2::LEFT_CENTER,
         "MONORYX",
         egui::FontId::new(17.0, egui::FontFamily::Proportional),
-        TEXT,
+        theme.text,
     );
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -95,7 +98,7 @@ fn play_button(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, the
         fill.lerp_to_gamma(theme.bg, 0.22)
     };
     let text_color = if running || installing {
-        TEXT2
+        theme.text2
     } else {
         theme.accent_text
     };
@@ -175,11 +178,16 @@ fn play_button(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, the
     }
     egui::Popup::menu(&chevron_response).show(|ui| {
         ui.set_min_width(240.0);
-        ui.label(crate::ui::theme::section_label("PLAY AN INSTANCE"));
-        let instances = state.instance_list.clone();
+        ui.label(crate::ui::theme::section_label_for(
+            ui.ctx(),
+            "PLAY AN INSTANCE",
+        ));
+        let mut instances = state.instance_list.clone();
+        instances.sort_by_key(|inst| !inst.pinned);
         for instance in instances.iter().take(8) {
             let selected = state.selected_instance.as_deref() == Some(instance.id.as_str());
-            let label = format!("{} · MC {}", instance.name, instance.minecraft_version);
+            let pin = if instance.pinned { "★ " } else { "" };
+            let label = format!("{pin}{} · MC {}", instance.name, instance.minecraft_version);
             if ui.selectable_label(selected, label).clicked() {
                 state.selected_instance = Some(instance.id.clone());
                 state.save_config();
@@ -188,7 +196,7 @@ fn play_button(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, the
             }
         }
         if instances.is_empty() {
-            ui.label(RichText::new("No instances yet").color(TEXT2));
+            ui.label(RichText::new("No instances yet").color(theme.text2));
         }
         ui.separator();
         if ui.button("Manage instances").clicked() {
@@ -211,7 +219,7 @@ fn nav_tabs(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, theme:
     let font = egui::FontId::new(13.0, egui::FontFamily::Proportional);
     let more_width = ui
         .painter()
-        .layout_no_wrap("More ⏷".to_string(), font.clone(), TEXT2)
+        .layout_no_wrap("More ⏷".to_string(), font.clone(), theme.text2)
         .size()
         .x
         + 30.0;
@@ -228,7 +236,7 @@ fn nav_tabs(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, theme:
         }
         let tab_width = ui
             .painter()
-            .layout_no_wrap(page.label().to_string(), font.clone(), TEXT)
+            .layout_no_wrap(page.label().to_string(), font.clone(), theme.text)
             .size()
             .x
             + 22.0
@@ -260,7 +268,7 @@ fn nav_tab(
     let font = egui::FontId::new(13.0, egui::FontFamily::Proportional);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), font.clone(), TEXT);
+        .layout_no_wrap(label.to_string(), font.clone(), theme.text);
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(galley.size().x + 22.0, 30.0),
         egui::Sense::click(),
@@ -276,13 +284,19 @@ fn nav_tab(
     } else {
         Color32::TRANSPARENT
     };
+    let radius = if crate::ui::theme::is_studio(ctx) {
+        15
+    } else {
+        8
+    };
     if fill != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(radius), fill);
     }
     let text_color = if selected {
         theme.accent_text
     } else {
-        TEXT2.lerp_to_gamma(TEXT, fade)
+        theme.text2.lerp_to_gamma(theme.text, fade)
     };
     ui.painter().text(
         rect.center(),
@@ -300,7 +314,7 @@ fn nav_tab(
 
 fn more_menu(state: &mut AppState, ui: &mut egui::Ui, theme: Palette, hidden: &[Page]) {
     let on_hidden = hidden.contains(&state.page);
-    let title_color = if on_hidden { theme.accent } else { TEXT2 };
+    let title_color = if on_hidden { theme.accent } else { theme.text2 };
     ui.menu_button(
         RichText::new("More ⏷").size(13.0).color(title_color),
         |ui| {
@@ -314,6 +328,15 @@ fn more_menu(state: &mut AppState, ui: &mut egui::Ui, theme: Palette, hidden: &[
                 }
             }
             ui.separator();
+            if ui.button("✨  What's New (Changelog)").clicked() {
+                crate::ui::changelog::open_whats_new(state);
+                ui.close();
+            }
+            if ui.button("Switch to icon rail").clicked() {
+                state.config.ui_layout = crate::config::UiLayout::Rail;
+                state.save_config();
+                ui.close();
+            }
             if ui.button("Switch to sidebar layout").clicked() {
                 state.config.ui_layout = crate::config::UiLayout::Sidebar;
                 state.save_config();
@@ -321,6 +344,47 @@ fn more_menu(state: &mut AppState, ui: &mut egui::Ui, theme: Palette, hidden: &[
             }
         },
     );
+}
+
+fn changelog_button(state: &mut AppState, ui: &mut egui::Ui, theme: Palette) {
+    let has_update = state.launcher_update.as_ref().is_some_and(|u| u.has_update);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(8), theme.hover);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "✨",
+        egui::FontId::proportional(13.0),
+        if has_update {
+            theme.accent
+        } else {
+            theme.text2
+        },
+    );
+    if has_update {
+        ui.painter().circle_filled(
+            egui::pos2(rect.right() - 7.0, rect.top() + 7.0),
+            3.5,
+            theme.accent,
+        );
+    }
+    crate::ui::components::focus_ring(ui, &response, "Changelog");
+    let tip = if has_update {
+        "New update available — read changelog"
+    } else {
+        "What's New — read launcher changelog"
+    };
+    if response.on_hover_text(tip).clicked() {
+        if has_update {
+            crate::ui::changelog::open_available_update(state);
+        } else {
+            crate::ui::changelog::open_whats_new(state);
+        }
+    }
 }
 
 fn activity_bell(state: &mut AppState, ui: &mut egui::Ui, theme: Palette) {
@@ -335,7 +399,7 @@ fn activity_bell(state: &mut AppState, ui: &mut egui::Ui, theme: Palette) {
         egui::Align2::CENTER_CENTER,
         "🔔",
         egui::FontId::proportional(13.0),
-        TEXT2,
+        theme.text2,
     );
     if active > 0 {
         ui.painter().circle_filled(
@@ -373,7 +437,7 @@ fn account_chip(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, th
             egui::Align2::CENTER_CENTER,
             "👤",
             egui::FontId::proportional(13.0),
-            TEXT2,
+            theme.text2,
         );
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -409,14 +473,14 @@ fn account_chip(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, th
             egui::Align2::LEFT_CENTER,
             crate::ui::components::elide(&account.username, 12),
             egui::FontId::new(type_scale::LABEL, egui::FontFamily::Proportional),
-            TEXT,
+            theme.text,
         );
         ui.painter().text(
             egui::pos2(rect.right() - 8.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             "⏷",
             egui::FontId::proportional(type_scale::MICRO),
-            MUTED,
+            theme.muted,
         );
     }
     if response.hovered() {
@@ -438,9 +502,14 @@ fn account_chip(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, th
 fn search_pill(state: &mut AppState, ui: &mut egui::Ui, theme: Palette) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(216.0, 30.0), egui::Sense::click());
     let hovered = response.hovered();
+    let pill_r = if crate::ui::theme::is_studio(ui.ctx()) {
+        15
+    } else {
+        8
+    };
     ui.painter().rect(
         rect,
-        CornerRadius::same(8),
+        CornerRadius::same(pill_r),
         if hovered {
             theme.hover
         } else {
@@ -453,21 +522,21 @@ fn search_pill(state: &mut AppState, ui: &mut egui::Ui, theme: Palette) {
         ui.painter(),
         egui::pos2(rect.left() + 16.0, rect.center().y),
         6.0,
-        TEXT2,
+        theme.text2,
     );
     ui.painter().text(
         egui::pos2(rect.left() + 30.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         "Search or jump to…",
         egui::FontId::proportional(type_scale::LABEL),
-        TEXT2,
+        theme.text2,
     );
     ui.painter().text(
         egui::pos2(rect.right() - 10.0, rect.center().y),
         egui::Align2::RIGHT_CENTER,
         "Ctrl+K",
         egui::FontId::proportional(type_scale::MICRO),
-        MUTED,
+        theme.muted,
     );
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -533,7 +602,11 @@ fn status_strip(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                     ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                 ui.painter()
                     .circle_filled(dot_rect.center(), 4.0, theme.accent);
-                ui.label(RichText::new(&text).size(type_scale::LABEL).color(TEXT));
+                ui.label(
+                    RichText::new(&text)
+                        .size(type_scale::LABEL)
+                        .color(theme.text),
+                );
                 if fraction.is_some() || !state.operations.is_empty() {
                     ui.allocate_ui_with_layout(
                         egui::vec2(180.0, 8.0),

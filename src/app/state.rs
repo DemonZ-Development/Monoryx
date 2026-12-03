@@ -16,8 +16,8 @@ use crate::storage::paths::MonoryxPaths;
 const SETTINGS_SAVE_FAILURE_PREFIX: &str =
     "Settings could not be saved. Your changes will be lost when MONORYX closes.";
 
-const MAX_THUMBNAILS: usize = 96;
-const MAX_SCREENSHOT_THUMBNAILS: usize = 24;
+const MAX_THUMBNAILS: usize = 48;
+const MAX_SCREENSHOT_THUMBNAILS: usize = 12;
 
 fn evict_lru<K, V>(map: &mut HashMap<K, V>, order: &mut std::collections::VecDeque<K>, limit: usize)
 where
@@ -120,6 +120,16 @@ pub struct NewInstanceDraft {
     pub dialog_seq: u64,
     pub error: String,
     pub version_query: String,
+    pub custom_software_label: String,
+    pub custom_version_json_path: String,
+    pub custom_extra_jars: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorldsTab {
+    #[default]
+    Worlds,
+    Files,
 }
 
 #[derive(Default)]
@@ -132,7 +142,7 @@ pub struct WorldsUiState {
     pub relative: std::path::PathBuf,
     pub preview: Option<(std::path::PathBuf, String)>,
     pub selected_file: Option<std::path::PathBuf>,
-    pub show_files: bool,
+    pub tab: WorldsTab,
     pub loading: bool,
     pub files_loading: bool,
     pub busy: bool,
@@ -167,6 +177,7 @@ impl DiscoverSource {
 
 pub struct AppState {
     pub discord: crate::discord::Presence,
+    pub launcher_started_at: i64,
     pub game_activities: HashMap<String, (crate::minecraft::activity::GameActivity, i64)>,
     pub paths: MonoryxPaths,
     pub egui_ctx: egui::Context,
@@ -260,6 +271,9 @@ pub struct AppState {
     pub onboarding_mem_auto: bool,
     pub onboarding_mem_max: String,
     pub onboarding_use_microsoft: bool,
+    pub onboarding_start_tour: bool,
+    pub tour_active: bool,
+    pub tour_step: usize,
     pub notice: String,
     pub notice_at: Option<Instant>,
     pub error_dialog: String,
@@ -326,6 +340,23 @@ pub struct AppState {
     pub home_instance_search: String,
     pub home_grid_view: bool,
     pub home_screenshot_index: usize,
+    pub changelog_modal: Option<crate::ui::changelog::ChangelogModal>,
+    pub show_update_toast: bool,
+    pub rail_expanded: bool,
+    pub shortcuts_modal_open: bool,
+    pub log_search: String,
+    pub log_level_filter: u8,
+    pub log_auto_scroll: bool,
+    pub custom_font_search: String,
+    pub instance_icons: HashMap<String, egui::TextureHandle>,
+    pub failed_instance_icons: HashSet<String>,
+    pub saved_servers: HashMap<String, Vec<crate::instance::servers::SavedServer>>,
+    pub server_pings: HashMap<String, crate::instance::servers::ServerPingResult>,
+    pub pending_server_pings: HashSet<String>,
+    pub server_icons: HashMap<String, egui::TextureHandle>,
+    pub active_server_dwell: HashMap<String, (String, Instant)>,
+    pub last_session_target: HashMap<String, String>,
+    pub theme_share_input: String,
 }
 
 impl AppState {
@@ -347,10 +378,19 @@ impl AppState {
     fn build(_cc: &eframe::CreationContext<'_>, paths: MonoryxPaths, bootstrap: bool) -> Self {
         let _ = paths.ensure_all();
         prune_disk_caches(&paths, bootstrap);
-        let (config, config_error) = match LauncherConfig::load(&paths.config_file()) {
+        let (mut config, config_error) = match LauncherConfig::load(&paths.config_file()) {
             Ok(config) => (config, String::new()),
             Err(error) => (LauncherConfig::default(), error.user_message()),
         };
+        let mut migrated_discord = false;
+        if !config.discord_v17_default_applied {
+            config.discord.enabled = true;
+            config.discord.show_launcher = true;
+            config.discord.show_mod_count = true;
+            config.discord.show_playtime = true;
+            config.discord_v17_default_applied = true;
+            migrated_discord = true;
+        }
         let http = crate::utils::net::create_client().expect("http client");
         let (tx, rx) = std::sync::mpsc::channel();
         let download_tx = tx.clone();
@@ -364,18 +404,33 @@ impl AppState {
         let instances = InstanceManager::new(paths.clone());
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
+            .max_blocking_threads(4)
+            .thread_stack_size(1024 * 1024)
             .enable_all()
             .thread_name("monoryx-bg")
             .build()
             .expect("tokio runtime");
+        let auto_tour = bootstrap && !config.is_first_run() && !config.completed_tour;
         let page = if config.is_first_run() {
             Page::Onboarding
+        } else if auto_tour {
+            Page::Home
         } else if config.resume_last_page {
             Page::from_page_str(&config.last_page)
         } else {
             Page::Home
         };
-        let instance_list = instances.list().unwrap_or_default();
+        let mut instance_list = instances.list().unwrap_or_default();
+        instance_list.sort_by_key(|c| !c.pinned);
+        let auto_changelog = if bootstrap
+            && crate::ui::changelog::should_auto_show_whats_new(&config, env!("CARGO_PKG_VERSION"))
+        {
+            Some(crate::ui::changelog::ChangelogModal::WhatsNew(
+                env!("CARGO_PKG_VERSION").to_string(),
+            ))
+        } else {
+            None
+        };
         let mut selected_instance = config.selected_instance.clone();
         if selected_instance
             .as_ref()
@@ -397,6 +452,7 @@ impl AppState {
         let mod_counts = HashMap::new();
         let mut s = Self {
             discord: crate::discord::Presence::start(&runtime),
+            launcher_started_at: chrono::Utc::now().timestamp(),
             game_activities: HashMap::new(),
             egui_ctx: _cc.egui_ctx.clone(),
             paths,
@@ -490,6 +546,9 @@ impl AppState {
             onboarding_mem_auto: true,
             onboarding_mem_max: crate::utils::system::default_max_memory_mb().to_string(),
             onboarding_use_microsoft: default_onboarding_use_microsoft,
+            onboarding_start_tour: true,
+            tour_active: auto_tour,
+            tour_step: 0,
             notice: String::new(),
             notice_at: None,
             error_dialog: config_error,
@@ -556,12 +615,32 @@ impl AppState {
             home_instance_search: String::new(),
             home_grid_view: false,
             home_screenshot_index: 0,
+            changelog_modal: auto_changelog,
+            show_update_toast: false,
+            rail_expanded: false,
+            shortcuts_modal_open: false,
+            log_search: String::new(),
+            log_level_filter: 0,
+            log_auto_scroll: true,
+            custom_font_search: String::new(),
+            instance_icons: HashMap::new(),
+            failed_instance_icons: HashSet::new(),
+            saved_servers: HashMap::new(),
+            server_pings: HashMap::new(),
+            pending_server_pings: HashSet::new(),
+            server_icons: HashMap::new(),
+            active_server_dwell: HashMap::new(),
+            last_session_target: HashMap::new(),
+            theme_share_input: String::new(),
         };
         s.settings_jvm = s.config.default_jvm_args.clone();
         s.settings_game_args = s.config.default_game_args.clone();
         s.settings_mem_min = s.config.memory.min_mb.to_string();
         s.settings_mem_max = s.config.memory.max_mb.to_string();
         if bootstrap {
+            if migrated_discord {
+                let _ = s.config.save(&s.paths.config_file());
+            }
             s.refresh_instances();
             s.spawn_initial();
             if s.page == Page::Discover {
@@ -570,6 +649,30 @@ impl AppState {
             }
         }
         s
+    }
+
+    pub fn detect_active_cjk_scripts(&self) -> u8 {
+        use crate::ui::fonts::detect_cjk_scripts;
+        let mut mask = detect_cjk_scripts(&self.notice)
+            | detect_cjk_scripts(&self.search.query)
+            | detect_cjk_scripts(&self.home_instance_search)
+            | detect_cjk_scripts(&self.onboarding_user);
+        if let Some(account) = self.config.active_account_ref() {
+            mask |= detect_cjk_scripts(account.username());
+        }
+        for cfg in &self.instance_list {
+            mask |= detect_cjk_scripts(&cfg.name);
+        }
+        for hit in &self.search_results {
+            mask |= detect_cjk_scripts(&hit.title);
+        }
+        for entry in &self.library_entries {
+            if let Some(title) = &entry.project_title {
+                mask |= detect_cjk_scripts(title);
+            }
+            mask |= detect_cjk_scripts(&entry.file_name);
+        }
+        mask
     }
 
     pub fn save_config(&mut self) {
@@ -585,6 +688,25 @@ impl AppState {
         }
     }
 
+    fn discord_summary(&self) -> crate::discord::LauncherSummary {
+        let active = self.selected();
+        let active_mods = active
+            .as_ref()
+            .and_then(|cfg| self.mod_counts.get(&cfg.id).copied())
+            .unwrap_or(0);
+        let total_playtime_secs: u64 = self.instance_list.iter().map(|c| c.play_time_secs).sum();
+        crate::discord::LauncherSummary {
+            instance_count: self.instance_list.len(),
+            active_instance: active.as_ref().map(|c| c.name.clone()),
+            active_version: active.as_ref().map(|c| c.minecraft_version.clone()),
+            active_loader: active.as_ref().map(|c| c.loader_badge().to_string()),
+            active_mods,
+            total_playtime_secs,
+            theme_label: self.config.theme.label().to_string(),
+            started: self.launcher_started_at,
+        }
+    }
+
     pub fn discord_preview(&self) -> Option<serde_json::Value> {
         let active = self
             .game_activities
@@ -593,24 +715,40 @@ impl AppState {
             .max_by_key(|(_, (_, started))| *started);
         let session = active.and_then(|(id, (activity, started))| {
             let cfg = self.instance_list.iter().find(|cfg| &cfg.id == id)?;
+            let mod_count = self.mod_counts.get(&cfg.id).copied().unwrap_or(0);
+            let eco_mode = cfg.boost_mode.unwrap_or(self.config.boost_mode);
             Some(crate::discord::Session {
                 name: &cfg.name,
                 version: &cfg.minecraft_version,
-                loader: cfg.loader.display_name(),
+                loader: cfg.loader_badge(),
                 activity,
                 started: *started,
+                mod_count,
+                memory_mb: cfg.memory_max_mb,
+                eco_mode,
+                playtime_secs: cfg.play_time_secs,
             })
         });
-        crate::discord::activity(&self.config.discord, self.page.label(), session)
+        let summary = self.discord_summary();
+        crate::discord::activity_with_summary(
+            &self.config.discord,
+            self.page.label(),
+            session,
+            Some(&summary),
+        )
     }
 
     pub fn sync_discord(&self) {
-        self.discord
-            .configure(&self.config.discord, self.page.label());
+        self.discord.configure_rich(
+            &self.config.discord,
+            self.page.label(),
+            self.discord_summary(),
+        );
     }
 
     pub fn refresh_instances(&mut self) {
         self.instance_list = self.instances.list().unwrap_or_default();
+        self.instance_list.sort_by_key(|c| !c.pinned);
         self.refresh_readiness_cache();
         self.mod_counts_generation = self.mod_counts_generation.wrapping_add(1);
         let generation = self.mod_counts_generation;
@@ -654,8 +792,71 @@ impl AppState {
         }
         self.refresh_library();
         self.refresh_screenshots();
+        if let Some(id) = self.selected_instance.clone() {
+            self.refresh_saved_servers(&id);
+        }
         if self.page == Page::Worlds {
             self.refresh_worlds();
+        }
+    }
+
+    pub fn refresh_saved_servers(&mut self, instance_id: &str) {
+        let game_dir = self.instances.game_dir(instance_id);
+        let list = crate::instance::servers::load_saved_servers(&game_dir);
+        self.saved_servers.insert(instance_id.to_string(), list);
+    }
+
+    pub fn ping_server_async(&mut self, ip: &str) {
+        let normalized = crate::instance::servers::normalize_server_address(ip);
+        if normalized.is_empty() || !self.pending_server_pings.insert(normalized.clone()) {
+            return;
+        }
+        let target = ip.to_string();
+        let tx = self.tx.clone();
+        let ctx = self.egui_ctx.clone();
+        self.runtime.spawn(async move {
+            let result = crate::instance::servers::ping_server(&target).await;
+            let _ = tx.send(AppEvent::ServerPinged(normalized, result));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn ping_all_saved_servers(&mut self, instance_id: &str) {
+        if !self.saved_servers.contains_key(instance_id) {
+            self.refresh_saved_servers(instance_id);
+        }
+        let ips: Vec<String> = self
+            .saved_servers
+            .get(instance_id)
+            .map(|list| list.iter().map(|s| s.ip.clone()).collect())
+            .unwrap_or_default();
+        for ip in ips {
+            self.ping_server_async(&ip);
+        }
+    }
+
+    pub fn ensure_server_icon(&mut self, normalized_ip: &str, icon_base64: &str) {
+        if self.server_icons.contains_key(normalized_ip) {
+            return;
+        }
+        if let Some(img) = crate::instance::servers::decode_server_icon(icon_base64) {
+            let tex = self.egui_ctx.load_texture(
+                format!("server-icon-{normalized_ip}"),
+                img,
+                egui::TextureOptions::LINEAR,
+            );
+            self.server_icons.insert(normalized_ip.to_string(), tex);
+        }
+    }
+
+    fn flush_server_dwell(&mut self, instance_id: &str) {
+        if let Some((addr, since)) = self.active_server_dwell.remove(instance_id) {
+            let secs = since.elapsed().as_secs();
+            if secs > 0 {
+                let _ = self
+                    .instances
+                    .add_server_play_time(instance_id, &addr, secs);
+            }
         }
     }
 
@@ -663,6 +864,81 @@ impl AppState {
         self.selected_instance
             .as_ref()
             .and_then(|id| self.instance_list.iter().find(|c| &c.id == id).cloned())
+    }
+
+    pub fn toggle_pin_instance(&mut self, instance_id: &str) {
+        if let Ok(mut cfg) = self.instances.get(instance_id) {
+            cfg.pinned = !cfg.pinned;
+            let pinned = cfg.pinned;
+            let name = cfg.name.clone();
+            if let Err(err) = self.instances.save(&cfg) {
+                self.fail(err.user_message());
+                return;
+            }
+            self.refresh_instances();
+            if pinned {
+                self.notify(format!("Pinned {name} to top."));
+            } else {
+                self.notify(format!("Unpinned {name}."));
+            }
+        }
+    }
+
+    pub fn ensure_instance_icon(&mut self, instance_id: &str) {
+        if self.instance_icons.contains_key(instance_id)
+            || self.failed_instance_icons.contains(instance_id)
+        {
+            return;
+        }
+        let icon_path = self.instances.instance_dir(instance_id).join("icon.png");
+        if !icon_path.is_file() {
+            self.failed_instance_icons.insert(instance_id.to_string());
+            return;
+        }
+        match read_local_image(&icon_path, 128, 128) {
+            Ok(decoded) => {
+                let color = egui::ColorImage::from_rgba_unmultiplied(
+                    [decoded.width, decoded.height],
+                    &decoded.pixels,
+                );
+                let tex = self.egui_ctx.load_texture(
+                    format!("instance-icon-{instance_id}"),
+                    color,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.instance_icons.insert(instance_id.to_string(), tex);
+            }
+            Err(_) => {
+                self.failed_instance_icons.insert(instance_id.to_string());
+            }
+        }
+    }
+
+    pub fn set_instance_icon(
+        &mut self,
+        instance_id: &str,
+        src: &std::path::Path,
+    ) -> std::result::Result<(), String> {
+        let decoded = read_local_image(src, 128, 128)?;
+        let Some(img) =
+            image::RgbaImage::from_raw(decoded.width as u32, decoded.height as u32, decoded.pixels)
+        else {
+            return Err("Could not encode icon image.".to_string());
+        };
+        let dest = self.instances.instance_dir(instance_id).join("icon.png");
+        img.save_with_format(&dest, image::ImageFormat::Png)
+            .map_err(|e| format!("Could not save icon: {e}"))?;
+        self.instance_icons.remove(instance_id);
+        self.failed_instance_icons.remove(instance_id);
+        self.ensure_instance_icon(instance_id);
+        Ok(())
+    }
+
+    pub fn clear_instance_icon(&mut self, instance_id: &str) {
+        let dest = self.instances.instance_dir(instance_id).join("icon.png");
+        let _ = std::fs::remove_file(dest);
+        self.instance_icons.remove(instance_id);
+        self.failed_instance_icons.insert(instance_id.to_string());
     }
 
     pub fn instance_readiness(&self, cfg: &InstanceConfig) -> crate::instance::Readiness {
@@ -748,7 +1024,17 @@ impl AppState {
         if page != Page::Worlds {
             self.worlds = WorldsUiState::default();
         }
+        if page != Page::Screenshots && self.screenshot_viewer.is_none() {
+            self.screenshot_full_image = None;
+        }
+        crate::utils::system::trim_process_memory();
         match page {
+            Page::Servers => {
+                if let Some(id) = self.selected_instance.clone() {
+                    self.refresh_saved_servers(&id);
+                    self.ping_all_saved_servers(&id);
+                }
+            }
             Page::Library => self.refresh_library(),
             Page::Screenshots => self.refresh_screenshots(),
             Page::Worlds => self.refresh_worlds(),
@@ -987,7 +1273,7 @@ impl AppState {
             };
             let image_path = path.clone();
             let result =
-                tokio::task::spawn_blocking(move || read_local_image(&image_path, 480, 270))
+                tokio::task::spawn_blocking(move || read_local_image(&image_path, 384, 216))
                     .await
                     .map_err(|error| error.to_string())
                     .and_then(|result| result);
@@ -1272,6 +1558,47 @@ impl AppState {
         self.export_instance(config, false);
     }
 
+    pub fn export_instance_mrpack(&mut self, config: InstanceConfig) {
+        if !self.pending_pack_exports.insert(config.id.clone()) {
+            return;
+        }
+        let instance_dir = self.instances.instance_dir(&config.id);
+        let id = config.id.clone();
+        let tx = self.tx.clone();
+        let ctx = self.egui_ctx.clone();
+        self.notify("Preparing Modrinth .mrpack export...");
+        self.runtime.spawn(async move {
+            let result = tokio::task::spawn_blocking(
+                move || -> crate::error::Result<Option<std::path::PathBuf>> {
+                    let entries = crate::content::ContentStore::for_instance(&instance_dir)
+                        .load()
+                        .entries;
+                    let Some(path) = rfd::FileDialog::new()
+                        .set_file_name(format!("{}.mrpack", config.name))
+                        .add_filter("Modrinth Modpack", &["mrpack"])
+                        .save_file()
+                    else {
+                        return Ok(None);
+                    };
+                    crate::instance::export::export_mrpack(
+                        &instance_dir,
+                        &config,
+                        &entries,
+                        &path,
+                    )?;
+                    Ok(Some(path))
+                },
+            )
+            .await
+            .unwrap_or_else(|error| Err(crate::error::MonoryxError::Archive(error.to_string())));
+            let _ = tx.send(AppEvent::PackExported(
+                id,
+                result.map_err(|error| error.user_message()),
+            ));
+            ctx.request_repaint();
+        });
+    }
+
     pub fn export_instance(&mut self, config: InstanceConfig, choose_destination: bool) {
         if !self.pending_pack_exports.insert(config.id.clone()) {
             return;
@@ -1415,6 +1742,10 @@ impl AppState {
                 if !self.pending_modpack_imports.contains(&path) {
                     self.pending_modpack_imports.push_back(path);
                 }
+            }
+            AppEvent::ServerPinged(normalized, result) => {
+                self.pending_server_pings.remove(&normalized);
+                self.server_pings.insert(normalized, result);
             }
             AppEvent::Notice(m) => self.notify(m),
             AppEvent::Error(m) => self.fail(m),
@@ -2100,6 +2431,26 @@ impl AppState {
             }
             AppEvent::GameActivity(id, activity) => {
                 if self.playing.get(&id).copied().unwrap_or(false) {
+                    let prev_server = self.active_server_dwell.get(&id).map(|(a, _)| a.clone());
+                    match &activity {
+                        crate::minecraft::activity::GameActivity::Server { address, name } => {
+                            let norm = crate::instance::servers::normalize_server_address(address);
+                            if prev_server.as_deref() != Some(norm.as_str()) {
+                                self.flush_server_dwell(&id);
+                                self.active_server_dwell
+                                    .insert(id.clone(), (norm, Instant::now()));
+                            }
+                            let label = name.clone().unwrap_or_else(|| address.clone());
+                            self.last_session_target.insert(id.clone(), label);
+                        }
+                        crate::minecraft::activity::GameActivity::Singleplayer(Some(world)) => {
+                            self.flush_server_dwell(&id);
+                            self.last_session_target.insert(id.clone(), world.clone());
+                        }
+                        _ => {
+                            self.flush_server_dwell(&id);
+                        }
+                    }
                     self.game_activities
                         .entry(id)
                         .or_insert((
@@ -2138,15 +2489,30 @@ impl AppState {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
                 self.thumbnails.clear();
+                self.thumbnails.shrink_to_fit();
                 self.thumbnail_order.clear();
                 self.pending_thumbs.clear();
+                self.pending_thumbs.shrink_to_fit();
+                self.failed_thumbs.clear();
+                self.failed_thumbs.shrink_to_fit();
                 self.screenshot_thumbnails.clear();
+                self.screenshot_thumbnails.shrink_to_fit();
                 self.screenshot_thumbnail_order.clear();
+                self.pending_screenshot_thumbnails.clear();
+                self.pending_screenshot_thumbnails.shrink_to_fit();
                 self.screenshot_full_image = None;
                 self.project_image = None;
+                self.worlds.icons.clear();
+                self.worlds.icons.shrink_to_fit();
+                self.patch_notes.clear();
+                self.patch_notes.shrink_to_fit();
+                self.patch_notes_loaded = false;
+                self.markdown_blocks.clear();
+                self.markdown_blocks.shrink_to_fit();
                 self.global_status.clear();
                 self.global_frac = None;
                 self.notice.clear();
+                crate::utils::system::trim_process_memory();
                 ctx.request_repaint();
             }
             AppEvent::PlayFinished {
@@ -2156,10 +2522,18 @@ impl AppState {
                 launched_at,
             } => {
                 self.playing.insert(id.clone(), false);
+                self.flush_server_dwell(&id);
+                let target = self.last_session_target.remove(&id);
                 self.game_activities.remove(&id);
                 if let Some(launched) = launched_at {
                     if let Ok(duration) = std::time::SystemTime::now().duration_since(launched) {
-                        let _ = self.instances.add_play_time(&id, duration.as_secs());
+                        let started_dt: chrono::DateTime<chrono::Utc> = launched.into();
+                        let _ = self.instances.record_play_session(
+                            &id,
+                            started_dt.to_rfc3339(),
+                            duration.as_secs(),
+                            target,
+                        );
                     }
                 }
                 if code == 0 {
@@ -2211,11 +2585,13 @@ impl AppState {
                     Ok(info) => {
                         if info.has_update {
                             self.show_update_banner = true;
+                            self.show_update_toast = true;
                             self.notify(format!(
                                 "MONORYX v{} update available!",
                                 info.latest_version
                             ));
                         } else {
+                            self.show_update_toast = false;
                             self.notify("You are running the latest version of MONORYX.");
                         }
                         self.launcher_update = Some(info);
@@ -2376,7 +2752,7 @@ impl AppState {
                     LoaderKind::Quilt => "quilt".to_string(),
                     LoaderKind::Forge => "forge".to_string(),
                     LoaderKind::Neoforge => "neoforge".to_string(),
-                    LoaderKind::Vanilla => String::new(),
+                    LoaderKind::Vanilla | LoaderKind::Custom => String::new(),
                 };
             }
         }
@@ -2577,8 +2953,11 @@ impl AppState {
 
     pub fn replay_onboarding(&mut self) {
         self.cancel_microsoft_login();
+        self.tour_active = false;
+        self.tour_step = 0;
         self.config.completed_onboarding = false;
         self.onboarding_step = 0;
+        self.onboarding_start_tour = true;
         self.onboarding_error.clear();
         if self.onboarding_user.is_empty() {
             if let Some(p) = &self.config.profile {
@@ -2588,6 +2967,25 @@ impl AppState {
         self.onboarding_use_microsoft =
             self.config.use_microsoft_auth && self.config.microsoft_profile.is_some();
         self.page = Page::Onboarding;
+    }
+
+    pub fn start_tour(&mut self) {
+        self.tour_active = true;
+        self.tour_step = 0;
+        self.config.completed_tour = false;
+        self.set_page(Page::Home);
+    }
+
+    pub fn finish_tour(&mut self, skipped: bool) {
+        self.tour_active = false;
+        self.tour_step = 0;
+        self.config.completed_tour = true;
+        self.save_config();
+        if skipped {
+            self.notify("Tour skipped — replay anytime from Settings or Ctrl+K (/tour).");
+        } else {
+            self.notify("Quest Tour complete! Have fun playing.");
+        }
     }
 
     pub fn toggle_boost(&mut self) {
@@ -2683,7 +3081,7 @@ impl AppState {
                     }),
             };
             let decoded = match result {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode_image(bytes, 128, 128))
+                Ok(bytes) => tokio::task::spawn_blocking(move || decode_image(bytes, 96, 96))
                     .await
                     .map_err(|e| e.to_string())
                     .and_then(|r| r),

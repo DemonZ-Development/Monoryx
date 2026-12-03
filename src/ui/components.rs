@@ -1,6 +1,4 @@
-use crate::ui::theme::{
-    metrics, type_scale, BORDER, DANGER, ELEVATED2, MUTED, OK, TEXT, TEXT2, WARNING,
-};
+use crate::ui::theme::{metrics, type_scale};
 use base64::Engine;
 use egui::{Color32, CornerRadius, RichText, Stroke};
 use serde_json::Value;
@@ -8,24 +6,32 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub fn page_header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
+    let p = crate::ui::theme::palette(ui.ctx());
     ui.add_space(2.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).size(26.0).strong().color(TEXT));
+        ui.label(RichText::new(title).size(26.0).strong().color(p.text));
     });
     if !subtitle.is_empty() {
-        ui.label(RichText::new(subtitle).size(12.5).color(TEXT2));
+        ui.label(RichText::new(subtitle).size(12.5).color(p.text2));
     }
-    ui.add_space(14.0);
+    ui.add_space(
+        if crate::ui::theme::current_density(ui.ctx()) == crate::config::UiDensity::Compact {
+            10.0
+        } else {
+            14.0
+        },
+    );
 }
 
 pub fn card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let p = crate::ui::theme::palette(ui.ctx());
-    let corner = CornerRadius::same(metrics::CARD_RADIUS);
+    let corner = CornerRadius::same(crate::ui::theme::card_radius(ui.ctx()));
+    let margin = crate::ui::theme::card_margin(ui.ctx());
     let frame = egui::Frame::new()
         .fill(p.elevated)
         .stroke(Stroke::new(1.0_f32, p.border))
         .corner_radius(corner)
-        .inner_margin(egui::Margin::same(metrics::CARD_MARGIN))
+        .inner_margin(egui::Margin::same(margin))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
@@ -180,25 +186,39 @@ pub fn provider_card(ui: &mut egui::Ui, name: &str, detail: &str, status: &str) 
                         RichText::new(name)
                             .size(type_scale::BODY)
                             .strong()
-                            .color(TEXT),
+                            .color(p.text),
                     );
-                    ui.label(RichText::new(detail).size(type_scale::CAPTION).color(TEXT2));
+                    ui.label(
+                        RichText::new(detail)
+                            .size(type_scale::CAPTION)
+                            .color(p.text2),
+                    );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(status).size(type_scale::MICRO).color(MUTED));
+                    ui.label(RichText::new(status).size(type_scale::MICRO).color(p.muted));
                 });
             });
         });
 }
 pub fn hero_card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let p = crate::ui::theme::palette(ui.ctx());
-    let corner = CornerRadius::same(14);
+    let corner = CornerRadius::same(if crate::ui::theme::is_studio(ui.ctx()) {
+        16
+    } else {
+        14
+    });
     let border_stroke = Stroke::new(1.0_f32, p.border);
     let frame = egui::Frame::new()
         .fill(p.elevated)
         .stroke(border_stroke)
         .corner_radius(corner)
-        .inner_margin(egui::Margin::same(24))
+        .inner_margin(egui::Margin::same(
+            if crate::ui::theme::current_density(ui.ctx()) == crate::config::UiDensity::Compact {
+                18
+            } else {
+                24
+            },
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
@@ -208,13 +228,28 @@ pub fn hero_card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 fn gloss_highlight(ui: &egui::Ui, rect: egui::Rect) {
-    if crate::ui::theme::current_theme(ui.ctx()) == crate::config::ThemeKind::Gloss {
+    let theme = crate::ui::theme::current_theme(ui.ctx());
+    let p = crate::ui::theme::palette(ui.ctx());
+    if theme == crate::config::ThemeKind::Gloss {
         ui.painter().line_segment(
             [
                 rect.left_top() + egui::vec2(14.0, 1.0),
                 rect.right_top() + egui::vec2(-14.0, 1.0),
             ],
             Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(190, 225, 255, 65)),
+        );
+    } else if crate::ui::theme::is_studio(ui.ctx()) {
+        let sheen = if p.is_light {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 160)
+        } else {
+            p.accent.gamma_multiply(0.18)
+        };
+        ui.painter().line_segment(
+            [
+                rect.left_top() + egui::vec2(18.0, 1.0),
+                rect.right_top() + egui::vec2(-18.0, 1.0),
+            ],
+            Stroke::new(1.0_f32, sheen),
         );
     }
 }
@@ -995,7 +1030,7 @@ pub fn badge(ui: &mut egui::Ui, text: &str) {
         .corner_radius(corner)
         .inner_margin(egui::Margin::symmetric(8, 3))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(type_scale::CAPTION).color(TEXT2));
+            ui.label(RichText::new(text).size(type_scale::CAPTION).color(p.text2));
         });
 }
 
@@ -1097,31 +1132,37 @@ pub fn badge_ok(ui: &mut egui::Ui, text: &str) {
                 RichText::new(text)
                     .size(type_scale::CAPTION)
                     .strong()
-                    .color(OK),
+                    .color(p.ok),
             );
         });
 }
 
 pub fn badge_warning(ui: &mut egui::Ui, text: &str) {
+    let p = crate::ui::theme::palette(ui.ctx());
     let corner = CornerRadius::same(metrics::PILL_RADIUS);
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(225, 175, 70, 20))
-        .stroke(Stroke::new(1.0_f32, WARNING))
+        .fill(p.warning.gamma_multiply(0.14))
+        .stroke(Stroke::new(1.0_f32, p.warning))
         .corner_radius(corner)
         .inner_margin(egui::Margin::symmetric(8, 3))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(type_scale::CAPTION).color(WARNING));
+            ui.label(
+                RichText::new(text)
+                    .size(type_scale::CAPTION)
+                    .color(p.warning),
+            );
         });
 }
 
 pub fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
+    let p = crate::ui::theme::palette(ui.ctx());
     ui.vertical(|ui| {
-        ui.label(crate::ui::theme::caption(label));
+        ui.label(crate::ui::theme::caption_for(ui.ctx(), label));
         ui.label(
             RichText::new(value)
                 .size(type_scale::BODY)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
     });
 }
@@ -1138,14 +1179,19 @@ pub fn hover_card_frame(
         .animate_bool_with_time(id.with("hover"), hovered, 0.15);
     let p = crate::ui::theme::palette(ui.ctx());
     let fill = p.elevated.lerp_to_gamma(p.elevated2, fade);
-    let border_color = p.border;
+    let border_color = if crate::ui::theme::is_studio(ui.ctx()) {
+        p.border.lerp_to_gamma(p.accent, fade * 0.28)
+    } else {
+        p.border
+    };
 
-    let corner = CornerRadius::same(metrics::CARD_RADIUS);
+    let corner = CornerRadius::same(crate::ui::theme::card_radius(ui.ctx()));
+    let margin = crate::ui::theme::card_margin(ui.ctx());
     let frame_resp = egui::Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0_f32, border_color))
         .corner_radius(corner)
-        .inner_margin(egui::Margin::same(16))
+        .inner_margin(egui::Margin::same(margin))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
@@ -1174,7 +1220,7 @@ pub fn compact_hover_card_frame(
     let fill = p.elevated.lerp_to_gamma(p.elevated2, fade);
     let border_color = p.border;
 
-    let corner = CornerRadius::same(metrics::CARD_RADIUS);
+    let corner = CornerRadius::same(crate::ui::theme::card_radius(ui.ctx()));
     let frame_resp = egui::Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0_f32, border_color))
@@ -1238,22 +1284,22 @@ pub fn button_with_corner(
             p.elevated2,
             p.hover,
             p.hover.lerp_to_gamma(p.accent, 0.12),
-            TEXT,
+            p.text,
             p.border,
         ),
         Tone::Ghost => (
             Color32::TRANSPARENT,
             p.elevated2,
             p.elevated2,
-            TEXT2,
+            p.text2,
             Color32::TRANSPARENT,
         ),
         Tone::Danger => (
-            p.elevated.lerp_to_gamma(DANGER, 0.12),
-            p.elevated.lerp_to_gamma(DANGER, 0.24),
-            p.elevated.lerp_to_gamma(DANGER, 0.32),
-            DANGER,
-            p.border.lerp_to_gamma(DANGER, 0.55),
+            p.elevated.lerp_to_gamma(p.danger, 0.12),
+            p.elevated.lerp_to_gamma(p.danger, 0.24),
+            p.elevated.lerp_to_gamma(p.danger, 0.32),
+            p.danger,
+            p.border.lerp_to_gamma(p.danger, 0.55),
         ),
     };
     ui.scope(|ui| {
@@ -1279,7 +1325,7 @@ pub fn button_with_corner(
             widget.expansion = 0.0;
         }
         ui.add(
-            egui::Button::new(RichText::new(text).size(type_scale::BODY))
+            egui::Button::new(RichText::new(text).size(type_scale::BODY).color(foreground))
                 .wrap_mode(egui::TextWrapMode::Extend)
                 .min_size(size)
                 .fill(normal)
@@ -1296,7 +1342,7 @@ pub fn button_sized(ui: &mut egui::Ui, text: &str, tone: Tone, size: egui::Vec2)
         text,
         tone,
         size,
-        CornerRadius::same(metrics::CONTROL_RADIUS),
+        CornerRadius::same(crate::ui::theme::control_radius(ui.ctx())),
     )
 }
 
@@ -1306,7 +1352,12 @@ pub fn square_button_sized(
     tone: Tone,
     size: egui::Vec2,
 ) -> egui::Response {
-    button_with_corner(ui, text, tone, size, CornerRadius::ZERO)
+    let corner = if crate::ui::theme::is_studio(ui.ctx()) {
+        CornerRadius::same(crate::ui::theme::control_radius(ui.ctx()))
+    } else {
+        CornerRadius::ZERO
+    };
+    button_with_corner(ui, text, tone, size, corner)
 }
 
 pub fn square_button(ui: &mut egui::Ui, text: &str, tone: Tone) -> egui::Response {
@@ -1384,9 +1435,13 @@ pub fn tab_button(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Respo
 
 pub fn pill_tab_button(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
     let p = crate::ui::theme::palette(ui.ctx());
-    let corner = CornerRadius::same(metrics::PILL_RADIUS);
+    let corner = CornerRadius::same(if crate::ui::theme::is_studio(ui.ctx()) {
+        16
+    } else {
+        metrics::PILL_RADIUS
+    });
     let fill = if selected { p.accent } else { p.elevated2 };
-    let text_color = if selected { p.accent_text } else { TEXT2 };
+    let text_color = if selected { p.accent_text } else { p.text2 };
     let stroke = if selected {
         Stroke::NONE
     } else {
@@ -1914,14 +1969,14 @@ pub fn instance_choice(
             egui::Align2::LEFT_TOP,
             title,
             egui::FontId::proportional(14.0),
-            TEXT,
+            p.text,
         );
         painter.text(
             rect.left_top() + egui::vec2(63.0, 40.0),
             egui::Align2::LEFT_TOP,
             subtitle,
             egui::FontId::proportional(type_scale::CAPTION),
-            TEXT2,
+            p.text2,
         );
         if selected {
             let selected_text = if crate::ui::theme::current_theme(ui.ctx())
@@ -2008,12 +2063,13 @@ pub fn progress_row(ui: &mut egui::Ui, frac: Option<f32>, detail: Option<Progres
         (None, Some(c), Some(t)) if t > 0 => format!("{c}/{t}"),
         _ => String::new(),
     };
+    let p = crate::ui::theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(left)
                 .size(type_scale::CAPTION)
                 .strong()
-                .color(TEXT2),
+                .color(p.text2),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(eta) = detail.eta {
@@ -2021,7 +2077,7 @@ pub fn progress_row(ui: &mut egui::Ui, frac: Option<f32>, detail: Option<Progres
                     ui.label(
                         RichText::new(eta.to_string())
                             .size(type_scale::CAPTION)
-                            .color(MUTED),
+                            .color(p.muted),
                     );
                 }
             }
@@ -2030,7 +2086,7 @@ pub fn progress_row(ui: &mut egui::Ui, frac: Option<f32>, detail: Option<Progres
                     ui.label(
                         RichText::new(crate::ui::theme::format_speed(speed))
                             .size(type_scale::CAPTION)
-                            .color(MUTED),
+                            .color(p.muted),
                     );
                 }
             }
@@ -2042,7 +2098,7 @@ pub fn progress_row(ui: &mut egui::Ui, frac: Option<f32>, detail: Option<Progres
                         crate::ui::theme::format_bytes(total)
                     ))
                     .size(type_scale::CAPTION)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
             }
         });
@@ -2059,19 +2115,20 @@ pub struct ProgressDetail<'a> {
 }
 
 pub fn empty_state(ui: &mut egui::Ui, title: &str, hint: &str) {
+    let p = crate::ui::theme::palette(ui.ctx());
     ui.vertical_centered(|ui| {
         ui.add_space(28.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(54.0, 54.0), egui::Sense::hover());
         let center = rect.center();
-        ui.painter().circle_filled(center, 26.0_f32, ELEVATED2);
+        ui.painter().circle_filled(center, 26.0_f32, p.elevated2);
         ui.painter()
-            .circle_stroke(center, 26.0_f32, Stroke::new(1.0_f32, BORDER));
+            .circle_stroke(center, 26.0_f32, Stroke::new(1.0_f32, p.border));
 
         ui.add_space(14.0);
-        magnifier(ui.painter(), center + egui::vec2(3.0, 3.0), 9.0, TEXT2);
+        magnifier(ui.painter(), center + egui::vec2(3.0, 3.0), 9.0, p.text2);
         ui.add_space(14.0);
-        ui.label(RichText::new(title).size(19.0).strong().color(TEXT));
-        ui.label(RichText::new(hint).size(12.5).color(TEXT2));
+        ui.label(RichText::new(title).size(19.0).strong().color(p.text));
+        ui.label(RichText::new(hint).size(12.5).color(p.text2));
         ui.add_space(18.0);
     });
 }
@@ -2132,7 +2189,7 @@ pub fn search_field(
             ui.horizontal_centered(|ui| {
                 let (glass, _) =
                     ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                magnifier(ui.painter(), glass.center(), 5.0, MUTED);
+                magnifier(ui.painter(), glass.center(), 5.0, p.muted);
                 ui.add_space(10.0);
                 let field = ui.add(
                     egui::TextEdit::singleline(value)
@@ -2158,7 +2215,7 @@ pub fn search_field(
                         egui::Align2::CENTER_CENTER,
                         "\u{2715}",
                         egui::FontId::proportional(11.0),
-                        MUTED,
+                        p.muted,
                     );
                 }
                 field
@@ -2177,7 +2234,7 @@ pub fn compact_search_field(
     hint: &str,
 ) -> (egui::Response, bool) {
     let p = crate::ui::theme::palette(ui.ctx());
-    let field_corner = CornerRadius::same(metrics::CONTROL_RADIUS);
+    let field_corner = CornerRadius::same(crate::ui::theme::control_radius(ui.ctx()));
     let response = egui::Frame::new()
         .fill(p.elevated2)
         .stroke(Stroke::new(1.0_f32, p.border))
@@ -2188,7 +2245,7 @@ pub fn compact_search_field(
             ui.horizontal_centered(|ui| {
                 let (glass, _) =
                     ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                magnifier(ui.painter(), glass.center(), 4.0, MUTED);
+                magnifier(ui.painter(), glass.center(), 4.0, p.muted);
                 ui.add_space(6.0);
                 let field = ui.add(
                     egui::TextEdit::singleline(value)
@@ -2218,7 +2275,7 @@ pub fn compact_search_field(
                         egui::Align2::CENTER_CENTER,
                         "\u{2715}",
                         egui::FontId::proportional(10.0),
-                        MUTED,
+                        p.muted,
                     );
                 }
                 field
@@ -2257,7 +2314,7 @@ pub fn loader_pills(
                     egui::StrokeKind::Inside,
                 );
             }
-            let color = if active { p.accent_text } else { TEXT2 };
+            let color = if active { p.accent_text } else { p.text2 };
             ui.painter().text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -2277,7 +2334,8 @@ pub fn loader_pills(
     picked
 }
 pub fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(TEXT2));
+    let p = crate::ui::theme::palette(ui.ctx());
+    ui.label(RichText::new(text).size(12.0).color(p.text2));
 }
 
 #[must_use]
@@ -2324,14 +2382,15 @@ pub fn limited_text_edit(
             .margin(egui::vec2(10.0, 8.0))
             .min_size(egui::vec2(0.0, 34.0)),
     );
+    let p = crate::ui::theme::palette(ui.ctx());
     if used >= max.saturating_mul(4) / 5 {
         let near_limit = used as f64 / max as f64 > 0.9;
         let colour = if used >= max {
-            DANGER
+            p.danger
         } else if near_limit {
-            WARNING
+            p.warning
         } else {
-            MUTED
+            p.muted
         };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             ui.label(
@@ -2352,8 +2411,9 @@ pub fn limited_text_edit_with_hint(
     hint: &str,
     below: &str,
 ) -> egui::Response {
+    let p = crate::ui::theme::palette(ui.ctx());
     let response = limited_text_edit(ui, id, value, max, hint);
-    ui.label(RichText::new(below).size(11.0).color(MUTED));
+    ui.label(RichText::new(below).size(11.0).color(p.muted));
     response
 }
 
@@ -2362,15 +2422,16 @@ pub fn focus_ring(ui: &egui::Ui, response: &egui::Response, label: &str) {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
     if response.has_focus() {
+        let radius = crate::ui::theme::control_radius(ui.ctx());
         ui.painter().rect_stroke(
             response.rect.shrink(3.0),
-            metrics::CONTROL_RADIUS,
+            radius,
             Stroke::new(2.0_f32, crate::ui::theme::palette(ui.ctx()).bg),
             egui::StrokeKind::Inside,
         );
         ui.painter().rect_stroke(
             response.rect.shrink(1.0),
-            metrics::CONTROL_RADIUS,
+            radius,
             Stroke::new(2.0_f32, crate::ui::theme::palette(ui.ctx()).accent),
             egui::StrokeKind::Inside,
         );
@@ -2378,11 +2439,12 @@ pub fn focus_ring(ui: &egui::Ui, response: &egui::Response, label: &str) {
 }
 
 pub fn activity_indicator(ui: &mut egui::Ui, label: &str) {
+    let p = crate::ui::theme::palette(ui.ctx());
     ui.horizontal_wrapped(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
         if ui.is_rect_visible(rect) {
             let angle = ui.input(|input| input.time) as f32 * 4.0;
-            let color = crate::ui::theme::palette(ui.ctx()).accent;
+            let color = p.accent;
             for index in 0..8 {
                 let theta = angle + index as f32 * std::f32::consts::TAU / 8.0;
                 let position = rect.center() + egui::vec2(theta.cos(), theta.sin()) * 6.0;
@@ -2395,7 +2457,7 @@ pub fn activity_indicator(ui: &mut egui::Ui, label: &str) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(33));
         }
-        ui.label(RichText::new(label).strong().color(TEXT));
+        ui.label(RichText::new(label).strong().color(p.text));
     });
 }
 
@@ -2404,6 +2466,142 @@ pub fn dialog_content(ui: &mut egui::Ui) {
         .ctx()
         .animate_bool_with_time(egui::Id::new("dialog-content-enter"), true, 0.14);
     ui.set_opacity(0.65 + enter * 0.35);
+}
+
+pub fn open_instance_subfolder(
+    game_dir: &std::path::Path,
+    subfolder: Option<&str>,
+) -> std::io::Result<()> {
+    let target = match subfolder {
+        Some(sub) if !sub.is_empty() => game_dir.join(sub),
+        _ => game_dir.to_path_buf(),
+    };
+    std::fs::create_dir_all(&target)?;
+    open::that(&target)
+}
+
+pub fn open_folder_split_button(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash,
+    game_dir: &std::path::Path,
+    default_subpath: Option<&str>,
+    label: &str,
+) -> Option<String> {
+    let mut error_msg = None;
+    let p = crate::ui::theme::palette(ui.ctx());
+    let radius = crate::ui::theme::control_radius(ui.ctx());
+    let h = if crate::ui::theme::current_density(ui.ctx()) == crate::config::UiDensity::Compact {
+        30.0
+    } else {
+        metrics::BUTTON_H
+    };
+    ui.push_id(id_salt, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let font = egui::FontId::proportional(type_scale::CAPTION);
+            let galley = ui
+                .painter()
+                .layout_no_wrap(label.to_string(), font.clone(), p.text);
+            let main_w = (galley.size().x + 22.0).max(86.0);
+            let drop_w = 24.0;
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(main_w + drop_w, h), egui::Sense::hover());
+            let main_rect = egui::Rect::from_min_size(rect.min, egui::vec2(main_w, h));
+            let drop_rect =
+                egui::Rect::from_min_max(egui::pos2(main_rect.max.x, rect.min.y), rect.max);
+            let main_resp =
+                ui.interact(main_rect, ui.id().with("folder-main"), egui::Sense::click());
+            let drop_resp =
+                ui.interact(drop_rect, ui.id().with("folder-drop"), egui::Sense::click());
+
+            let main_fill = if main_resp.hovered() {
+                p.hover
+            } else {
+                p.elevated2
+            };
+            let drop_fill = if drop_resp.hovered() {
+                p.hover
+            } else {
+                p.elevated2
+            };
+            ui.painter().rect(
+                main_rect,
+                CornerRadius {
+                    nw: radius,
+                    sw: radius,
+                    ne: 0,
+                    se: 0,
+                },
+                main_fill,
+                Stroke::new(1.0_f32, p.border),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().rect(
+                drop_rect,
+                CornerRadius {
+                    nw: 0,
+                    sw: 0,
+                    ne: radius,
+                    se: radius,
+                },
+                drop_fill,
+                Stroke::new(1.0_f32, p.border),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().text(
+                main_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                font,
+                p.text,
+            );
+            ui.painter().text(
+                drop_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "⏷",
+                egui::FontId::proportional(11.0),
+                p.text2,
+            );
+            if main_resp.hovered() || drop_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if main_resp
+                .on_hover_text("Open folder in your system file manager")
+                .clicked()
+            {
+                if let Err(err) = open_instance_subfolder(game_dir, default_subpath) {
+                    error_msg = Some(format!("Could not open folder: {err}"));
+                }
+            }
+            egui::Popup::menu(&drop_resp.on_hover_text("Jump to an instance subfolder")).show(
+                |ui| {
+                    ui.set_min_width(180.0);
+                    ui.label(crate::ui::theme::section_label_for(
+                        ui.ctx(),
+                        "OPEN IN FILE MANAGER",
+                    ));
+                    for (entry_label, sub) in [
+                        ("📁 Instance folder", None),
+                        ("🧩 mods/", Some("mods")),
+                        ("🎨 resourcepacks/", Some("resourcepacks")),
+                        ("✨ shaderpacks/", Some("shaderpacks")),
+                        ("🌍 saves/ (Worlds)", Some("saves")),
+                        ("⚙ config/", Some("config")),
+                        ("📄 logs/", Some("logs")),
+                        ("🖼 screenshots/", Some("screenshots")),
+                    ] {
+                        if ui.button(entry_label).clicked() {
+                            if let Err(err) = open_instance_subfolder(game_dir, sub) {
+                                error_msg = Some(format!("Could not open folder: {err}"));
+                            }
+                            ui.close();
+                        }
+                    }
+                },
+            );
+        });
+    });
+    error_msg
 }
 
 #[cfg(test)]

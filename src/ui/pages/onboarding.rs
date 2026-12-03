@@ -1,44 +1,40 @@
 use crate::app::state::AppState;
-use crate::ui::components::{button_row, pill_tab_button, provider_card, step_rail, wizard_frame};
-use crate::ui::theme::{type_scale, DANGER, MUTED, TEXT, TEXT2};
+use crate::config::{ThemeKind, UiStyle};
+use crate::ui::components::{
+    badge, badge_accent, button_row, draw_cute_avatar, pill_tab_button, provider_card, step_rail,
+    wizard_frame,
+};
+use crate::ui::theme::{control_radius, palette, palette_for, type_scale};
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
 const STEPS: usize = 3;
 
-const INTRO_FEATURES: [(&str, &str); 3] = [
+const INTRO_FEATURES: [(&str, &str, &str); 3] = [
     (
+        "★",
         "Isolated instances",
-        "Keep each Minecraft version, its mods, worlds and settings together.",
+        "Keep every Minecraft version, loader, world, and modpack cleanly separated.",
     ),
     (
-        "One-click mods",
-        "Find mods on Modrinth or CurseForge. Required dependencies are installed with them.",
+        "⚡",
+        "One-click mods & shaders",
+        "Install from Modrinth or CurseForge with dependencies resolved automatically.",
     ),
     (
-        "Offline ready",
-        "Play local singleplayer worlds and compatible offline servers without an active Microsoft sign-in.",
+        "●",
+        "Lightweight & offline ready",
+        "Native desktop speed, low memory footprint, and full singleplayer or Microsoft support.",
     ),
 ];
 
-const INTRO_BACKGROUND: &[u8] = include_bytes!("../../../assets/onboarding-bg.jpg");
-
-fn background_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let id = background_id();
-    if let Some(handle) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-        return Some(handle);
-    }
-    let decoded = image::load_from_memory_with_format(INTRO_BACKGROUND, image::ImageFormat::Jpeg)
-        .ok()?
-        .into_rgba8();
-    let size = [decoded.width() as usize, decoded.height() as usize];
-    let handle = ctx.load_texture(
-        "monoryx-onboarding-bg",
-        egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw()),
-        egui::TextureOptions::LINEAR,
-    );
-    ctx.data_mut(|d| d.insert_temp(id, handle.clone()));
-    Some(handle)
-}
+const QUICK_THEMES: [(ThemeKind, &str); 6] = [
+    (ThemeKind::Aether, "Aether"),
+    (ThemeKind::Obsidian, "OLED"),
+    (ThemeKind::Emerald, "Emerald"),
+    (ThemeKind::PaperLight, "Paper"),
+    (ThemeKind::FrostLight, "Frost"),
+    (ThemeKind::Monochrome, "Mono"),
+];
 
 pub fn background_id() -> egui::Id {
     egui::Id::new("onboarding-background")
@@ -46,56 +42,42 @@ pub fn background_id() -> egui::Id {
 
 pub fn release_background(ctx: &egui::Context) {
     let released_id = egui::Id::new("onboarding-background-released");
-    if ctx.data(|d| d.get_temp::<bool>(released_id).unwrap_or(false)) {
-        return;
-    }
-    let id = background_id();
-    if !ctx.data(|d| d.get_temp::<egui::TextureHandle>(id).is_some()) {
-        return;
-    }
-    let empty = ctx.load_texture(
-        "monoryx-onboarding-bg-released",
-        egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
-        egui::TextureOptions::LINEAR,
-    );
     ctx.data_mut(|d| {
-        d.insert_temp(id, empty);
+        d.remove::<egui::TextureHandle>(background_id());
         d.insert_temp(released_id, true);
     });
 }
 
 pub fn reset_background(ctx: &egui::Context) {
     let released_id = egui::Id::new("onboarding-background-released");
-    let id = background_id();
     ctx.data_mut(|d| {
-        d.remove::<egui::TextureHandle>(id);
+        d.remove::<egui::TextureHandle>(background_id());
         d.remove::<bool>(released_id);
     });
 }
 
 fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
     let ctx = ui.ctx().clone();
-    let p = crate::ui::theme::palette(&ctx);
-    let is_halloween = crate::ui::theme::current_theme(&ctx) == crate::config::ThemeKind::Halloween;
-
+    let p = palette(&ctx);
+    let is_halloween = crate::ui::theme::current_theme(&ctx) == ThemeKind::Halloween;
     let painter = ui.painter().with_clip_rect(rect);
 
-    if is_halloween {
-        painter.rect_filled(rect, 0, p.bg);
+    painter.rect_filled(rect, 0, p.bg);
 
+    if is_halloween {
         let moon_x = (rect.right() - 170.0).max(rect.left() + 200.0);
         let moon_y = rect.top() + 130.0;
         let moon_pos = egui::pos2(moon_x, moon_y);
-        painter.circle_filled(moon_pos, 25.0, egui::Color32::from_rgb(250, 235, 208));
+        painter.circle_filled(moon_pos, 25.0, Color32::from_rgb(250, 235, 208));
         painter.circle_filled(
             moon_pos + egui::vec2(-6.0, 5.0),
             6.0,
-            egui::Color32::from_rgba_unmultiplied(220, 200, 170, 50),
+            Color32::from_rgba_unmultiplied(220, 200, 170, 50),
         );
         painter.circle_filled(
             moon_pos + egui::vec2(8.0, -4.0),
             4.0,
-            egui::Color32::from_rgba_unmultiplied(220, 200, 170, 40),
+            Color32::from_rgba_unmultiplied(220, 200, 170, 40),
         );
 
         painter.rect_filled(
@@ -104,7 +86,7 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
                 egui::vec2(220.0, 10.0),
             ),
             CornerRadius::same(5),
-            egui::Color32::from_rgba_unmultiplied(120, 100, 140, 20),
+            Color32::from_rgba_unmultiplied(120, 100, 140, 20),
         );
         painter.rect_filled(
             egui::Rect::from_min_size(
@@ -112,7 +94,7 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
                 egui::vec2(170.0, 8.0),
             ),
             CornerRadius::same(4),
-            egui::Color32::from_rgba_unmultiplied(120, 100, 140, 16),
+            Color32::from_rgba_unmultiplied(120, 100, 140, 16),
         );
         painter.rect_filled(
             egui::Rect::from_min_size(
@@ -120,7 +102,7 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
                 egui::vec2(95.0, 6.0),
             ),
             CornerRadius::same(3),
-            egui::Color32::from_rgba_unmultiplied(230, 210, 180, 25),
+            Color32::from_rgba_unmultiplied(230, 210, 180, 25),
         );
 
         let left_hill = vec![
@@ -132,8 +114,8 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
         ];
         painter.add(egui::epaint::PathShape::convex_polygon(
             left_hill,
-            egui::Color32::from_rgb(22, 24, 33),
-            egui::Stroke::NONE,
+            Color32::from_rgb(22, 24, 33),
+            Stroke::NONE,
         ));
 
         let moon_hill = vec![
@@ -147,33 +129,33 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
         ];
         painter.add(egui::epaint::PathShape::convex_polygon(
             moon_hill,
-            egui::Color32::from_rgb(26, 28, 38),
-            egui::Stroke::NONE,
+            Color32::from_rgb(26, 28, 38),
+            Stroke::NONE,
         ));
 
         crate::ui::components::draw_bat_scaled(
             &painter,
             moon_pos + egui::vec2(-40.0, -32.0),
             1.15,
-            egui::Color32::from_rgb(14, 15, 20),
+            Color32::from_rgb(14, 15, 20),
         );
         crate::ui::components::draw_bat_scaled(
             &painter,
             moon_pos + egui::vec2(-85.0, 18.0),
             0.85,
-            egui::Color32::from_rgb(16, 17, 24),
+            Color32::from_rgb(16, 17, 24),
         );
         crate::ui::components::draw_bat_scaled(
             &painter,
             moon_pos + egui::vec2(55.0, -38.0),
             0.65,
-            egui::Color32::from_rgb(18, 19, 27),
+            Color32::from_rgb(18, 19, 27),
         );
         crate::ui::components::draw_bat_scaled(
             &painter,
             moon_pos + egui::vec2(-150.0, -12.0),
             0.95,
-            egui::Color32::from_rgb(15, 16, 22),
+            Color32::from_rgb(15, 16, 22),
         );
 
         let bot_y = rect.bottom();
@@ -184,9 +166,9 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
             let tree_h = 55.0 + ((idx * 37) % 55) as f32;
             let tree_w = 20.0 + ((idx * 19) % 16) as f32;
             let tree_color = if idx.is_multiple_of(2) {
-                egui::Color32::from_rgb(32, 34, 46)
+                Color32::from_rgb(32, 34, 46)
             } else {
-                egui::Color32::from_rgb(24, 25, 35)
+                Color32::from_rgb(24, 25, 35)
             };
             if idx.is_multiple_of(3) {
                 crate::ui::components::draw_dead_tree(
@@ -212,31 +194,92 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
             egui::pos2(rect.left(), bot_y - 35.0),
             egui::pos2(rect.right(), bot_y),
         );
-        painter.rect_filled(
-            fog_rect,
-            0,
-            egui::Color32::from_rgba_unmultiplied(28, 25, 38, 90),
-        );
-    } else if let Some(texture) = background_texture(&ctx) {
-        let native = texture.size_vec2();
-        let scale = (rect.width() / native.x).max(rect.height() / native.y);
-        let shown = egui::Rect::from_center_size(rect.center(), native * scale);
-
-        painter.image(
-            texture.id(),
-            shown,
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
-        let overlay_alpha = if is_halloween { 236 } else { 224 };
-        painter.rect_filled(
-            rect,
-            0,
-            egui::Color32::from_rgba_unmultiplied(p.bg.r(), p.bg.g(), p.bg.b(), overlay_alpha),
-        );
-    } else {
-        painter.rect_filled(rect, 0, p.bg);
+        painter.rect_filled(fog_rect, 0, Color32::from_rgba_unmultiplied(28, 25, 38, 90));
+        return;
     }
+
+    let min_dim = rect.width().min(rect.height()).max(400.0);
+    let primary_orb = egui::pos2(
+        rect.left() + rect.width() * 0.22,
+        rect.top() + rect.height() * 0.20,
+    );
+    let secondary_orb = egui::pos2(
+        rect.right() - rect.width() * 0.18,
+        rect.bottom() - rect.height() * 0.16,
+    );
+    let secondary_tint = p.accent_hover.lerp_to_gamma(p.info, 0.45);
+
+    let orb_alphas: [(f32, u8); 7] = if p.is_light {
+        [
+            (0.72, 3),
+            (0.60, 4),
+            (0.49, 4),
+            (0.39, 5),
+            (0.30, 5),
+            (0.22, 4),
+            (0.14, 4),
+        ]
+    } else {
+        [
+            (0.74, 2),
+            (0.62, 3),
+            (0.50, 3),
+            (0.40, 4),
+            (0.30, 4),
+            (0.21, 4),
+            (0.13, 3),
+        ]
+    };
+    for (radius, alpha) in orb_alphas {
+        painter.circle_filled(
+            primary_orb,
+            min_dim * radius,
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), alpha),
+        );
+        painter.circle_filled(
+            secondary_orb,
+            min_dim * (radius * 0.86),
+            Color32::from_rgba_unmultiplied(
+                secondary_tint.r(),
+                secondary_tint.g(),
+                secondary_tint.b(),
+                alpha.saturating_sub(1),
+            ),
+        );
+    }
+
+    let dot_step = 40.0_f32;
+    let dot_color = Color32::from_rgba_unmultiplied(
+        p.text2.r(),
+        p.text2.g(),
+        p.text2.b(),
+        if p.is_light { 24 } else { 18 },
+    );
+    let center = rect.center();
+    let max_dist = (rect.width() * 0.5).hypot(rect.height() * 0.5).max(1.0);
+    let mut y = rect.top() + 20.0;
+    while y < rect.bottom() - 12.0 {
+        let mut x = rect.left() + 20.0;
+        while x < rect.right() - 12.0 {
+            let dist_norm = (egui::pos2(x, y) - center).length() / max_dist;
+            if dist_norm > 0.34 {
+                painter.circle_filled(egui::pos2(x, y), 1.15, dot_color);
+            }
+            x += dot_step;
+        }
+        y += dot_step;
+    }
+
+    painter.line_segment(
+        [
+            egui::pos2(rect.left(), rect.top() + 1.0),
+            egui::pos2(rect.right(), rect.top() + 1.0),
+        ],
+        Stroke::new(
+            2.0_f32,
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 120),
+        ),
+    );
 }
 
 pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -249,22 +292,21 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
 
     paint_background(ui, ui.max_rect());
 
-    let is_halloween =
-        crate::ui::theme::current_theme(ui.ctx()) == crate::config::ThemeKind::Halloween;
+    let is_halloween = crate::ui::theme::current_theme(ui.ctx()) == ThemeKind::Halloween;
     let cache_id = egui::Id::new(("wizard-height", step));
     let default_h = match step {
-        0 => 270.0,
-        1 => 330.0,
+        0 => 320.0,
+        1 => 340.0,
         _ => 380.0,
     };
     let known_card_height = ui
         .ctx()
         .data(|d| d.get_temp::<f32>(cache_id).unwrap_or(default_h));
-    let header_height = if is_halloween { 135.0 } else { 115.0 };
+    let header_height = if is_halloween { 142.0 } else { 126.0 };
     let total_block = header_height + known_card_height + 24.0;
     let available_space = panel_height - total_block;
-    if available_space > 30.0 {
-        ui.add_space(((available_space / 2.0) - 34.0).clamp(0.0, 160.0));
+    if available_space > 24.0 {
+        ui.add_space(((available_space / 2.0) - 26.0).clamp(0.0, 150.0));
     }
 
     wordmark(ui);
@@ -276,7 +318,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
             onboarding_footer(state, ui, step);
         } else {
             match step {
-                0 => intro(ui),
+                0 => intro(state, ctx, ui),
                 1 => username(state, ui),
                 _ => defaults(state, ui),
             }
@@ -306,9 +348,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
 }
 
 fn wordmark(ui: &mut egui::Ui) {
-    let is_halloween =
-        crate::ui::theme::current_theme(ui.ctx()) == crate::config::ThemeKind::Halloween;
-    let p = crate::ui::theme::palette(ui.ctx());
+    let is_halloween = crate::ui::theme::current_theme(ui.ctx()) == ThemeKind::Halloween;
+    let p = palette(ui.ctx());
 
     ui.vertical_centered(|ui| {
         if is_halloween {
@@ -316,79 +357,213 @@ fn wordmark(ui: &mut egui::Ui) {
                 ui.allocate_exact_size(egui::vec2(28.0, 16.0), egui::Sense::hover());
             crate::ui::components::draw_glowing_bat(ui.painter(), bat_rect.center(), p.accent);
             ui.add_space(4.0);
+        } else {
+            let (pill_rect, _) =
+                ui.allocate_exact_size(egui::vec2(104.0, 22.0), egui::Sense::hover());
+            ui.painter().rect(
+                pill_rect,
+                CornerRadius::same(11),
+                p.elevated2.lerp_to_gamma(p.accent, 0.14),
+                Stroke::new(1.0_f32, p.accent.gamma_multiply(0.45)),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().text(
+                pill_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("★ v{}", env!("CARGO_PKG_VERSION")),
+                egui::FontId::proportional(type_scale::MICRO),
+                p.accent,
+            );
+            ui.add_space(6.0);
         }
         ui.label(
             RichText::new("MONORYX")
-                .size(type_scale::TITLE)
+                .size(24.0)
                 .strong()
                 .color(if is_halloween {
-                    egui::Color32::from_rgb(255, 235, 215)
+                    Color32::from_rgb(255, 235, 215)
                 } else {
-                    TEXT
+                    p.text
                 }),
         );
         ui.label(
             RichText::new("Play. Modify. Nothing else.")
                 .size(type_scale::LABEL)
                 .color(if is_halloween {
-                    egui::Color32::from_rgb(175, 155, 140)
+                    Color32::from_rgb(175, 155, 140)
                 } else {
-                    MUTED
+                    p.muted
                 }),
         );
-        ui.add_space(10.0);
+        ui.add_space(8.0);
     });
 }
 
 fn heading(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    let is_halloween =
-        crate::ui::theme::current_theme(ui.ctx()) == crate::config::ThemeKind::Halloween;
+    let is_halloween = crate::ui::theme::current_theme(ui.ctx()) == ThemeKind::Halloween;
+    let p = palette(ui.ctx());
     ui.label(
         RichText::new(title)
             .size(type_scale::TITLE)
             .strong()
             .color(if is_halloween {
-                egui::Color32::from_rgb(255, 240, 225)
+                Color32::from_rgb(255, 240, 225)
             } else {
-                TEXT
+                p.text
             }),
     );
     ui.label(
         RichText::new(subtitle)
             .size(type_scale::LABEL)
             .color(if is_halloween {
-                egui::Color32::from_rgb(195, 180, 170)
+                Color32::from_rgb(195, 180, 170)
             } else {
-                egui::Color32::from_rgb(182, 189, 202)
+                p.text2
             }),
     );
-    ui.add_space(12.0);
+    ui.add_space(10.0);
 }
 
-fn intro(ui: &mut egui::Ui) {
+fn intro(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ctx);
     heading(
         ui,
         "Welcome to MONORYX",
-        "Set up your account and game defaults.",
+        "Pick your look and get playing in under a minute.",
     );
-    for (title, detail) in INTRO_FEATURES {
-        ui.vertical(|ui| {
-            ui.label(
-                RichText::new(format!("\u{2022}  {title}"))
-                    .size(type_scale::BODY)
-                    .strong()
-                    .color(TEXT),
+
+    let tile_corner = CornerRadius::same(control_radius(ctx).max(8));
+    for (icon, title, detail) in INTRO_FEATURES {
+        egui::Frame::new()
+            .fill(p.elevated2)
+            .stroke(Stroke::new(1.0_f32, p.border))
+            .corner_radius(tile_corner)
+            .inner_margin(egui::Margin::symmetric(10, 7))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (badge_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(
+                        badge_rect,
+                        CornerRadius::same(7),
+                        p.elevated.lerp_to_gamma(p.accent, 0.16),
+                    );
+                    ui.painter().text(
+                        badge_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        icon,
+                        egui::FontId::proportional(13.0),
+                        p.accent,
+                    );
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(title)
+                                .size(type_scale::LABEL)
+                                .strong()
+                                .color(p.text),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(detail).size(type_scale::MICRO).color(p.text2),
+                            )
+                            .wrap(),
+                        );
+                    });
+                });
+            });
+        ui.add_space(6.0);
+    }
+
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new("THEME & INTERFACE STYLE")
+            .size(type_scale::MICRO)
+            .strong()
+            .color(p.muted),
+    );
+    ui.add_space(5.0);
+
+    let mut appearance_changed = false;
+    let chip_gap = 5.0_f32;
+    let chip_w = ((ui.available_width() - chip_gap * (QUICK_THEMES.len() as f32 - 1.0))
+        / QUICK_THEMES.len() as f32)
+        .floor()
+        .clamp(58.0, 74.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(chip_gap, 5.0);
+        for (theme, label) in QUICK_THEMES {
+            let selected = state.config.theme == theme;
+            let tp = palette_for(theme);
+            let (chip_rect, resp) =
+                ui.allocate_exact_size(egui::vec2(chip_w, 28.0), egui::Sense::click());
+            let fill = if selected {
+                p.elevated2.lerp_to_gamma(p.accent, 0.18)
+            } else if resp.hovered() {
+                p.hover
+            } else {
+                p.elevated2
+            };
+            let stroke = if selected {
+                Stroke::new(1.5_f32, p.accent)
+            } else {
+                Stroke::new(1.0_f32, p.border)
+            };
+            ui.painter()
+                .rect(chip_rect, 8, fill, stroke, egui::StrokeKind::Inside);
+            let dot_center = egui::pos2(chip_rect.left() + 11.0, chip_rect.center().y);
+            ui.painter().circle_filled(dot_center, 5.0, tp.bg);
+            ui.painter().circle_filled(dot_center, 2.8, tp.accent);
+            ui.painter()
+                .circle_stroke(dot_center, 5.0, Stroke::new(1.0_f32, tp.border));
+            ui.painter().text(
+                egui::pos2(chip_rect.left() + 21.0, chip_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::FontId::proportional(type_scale::MICRO),
+                if selected { p.text } else { p.text2 },
             );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(detail)
-                        .size(type_scale::CAPTION)
-                        .color(egui::Color32::from_rgb(182, 189, 202)),
-                )
-                .wrap(),
-            );
-        });
-        ui.add_space(10.0);
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if resp.on_hover_text(theme.label()).clicked() {
+                state.config.theme = theme;
+                appearance_changed = true;
+            }
+        }
+    });
+
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Home style:")
+                .size(type_scale::MICRO)
+                .color(p.muted),
+        );
+        for style in UiStyle::all() {
+            if pill_tab_button(ui, style.label(), state.config.ui_style == style)
+                .on_hover_text(style.hint())
+                .clicked()
+            {
+                state.config.ui_style = style;
+                appearance_changed = true;
+            }
+        }
+    });
+
+    if appearance_changed {
+        crate::ui::theme::apply_appearance(
+            ctx,
+            state.config.theme,
+            state.config.custom_accent,
+            state.config.ui_style,
+            state.config.ui_density,
+            &state.config.font,
+            state.config.font_scale,
+            &state.paths.fonts_dir(),
+        );
+        state.save_config();
     }
 }
 
@@ -429,7 +604,7 @@ fn username(state: &mut AppState, ui: &mut egui::Ui) {
         }
     });
 
-    ui.add_space(14.0);
+    ui.add_space(12.0);
 
     if state.onboarding_use_microsoft {
         microsoft_flow(state, ui);
@@ -438,9 +613,58 @@ fn username(state: &mut AppState, ui: &mut egui::Ui) {
     }
 }
 
+fn companion_preview_card(ui: &mut egui::Ui, username: &str, is_microsoft: bool) {
+    let p = palette(ui.ctx());
+    let display_name = if username.trim().is_empty() {
+        "Explorer"
+    } else {
+        username.trim()
+    };
+    let companion = crate::ui::tour::companion_for_username(display_name);
+    let corner = CornerRadius::same(control_radius(ui.ctx()).max(8));
+
+    egui::Frame::new()
+        .fill(p.elevated2)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .corner_radius(corner)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (avatar_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+                draw_cute_avatar(ui.painter(), avatar_rect, display_name, is_microsoft);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("Meet {}", companion.name))
+                                .size(type_scale::LABEL)
+                                .strong()
+                                .color(p.text),
+                        );
+                        badge_accent(ui, companion.archetype);
+                        badge(ui, companion.group_badge);
+                    });
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · chosen from \"{display_name}\" to be your tour buddy.",
+                            companion.group_name
+                        ))
+                        .size(type_scale::MICRO)
+                        .color(p.text2),
+                    );
+                });
+            });
+        });
+}
+
 fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     if let Some(profile) = &state.config.microsoft_profile {
         provider_card(ui, &profile.username, "Microsoft Account", "Connected");
+        ui.add_space(8.0);
+        companion_preview_card(ui, &profile.username, true);
         ui.add_space(8.0);
         if ui.button("Sign into different account").clicked() {
             state.config.microsoft_profile = None;
@@ -448,18 +672,14 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
             state.start_microsoft_login();
             return;
         }
-        ui.add_space(10.0);
-
+        ui.add_space(8.0);
         return;
     }
 
     if let Some(code) = state.ms_device_code.clone() {
         egui::Frame::new()
-            .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-            .stroke(Stroke::new(
-                1.0_f32,
-                crate::ui::theme::palette(ui.ctx()).accent,
-            ))
+            .fill(p.elevated2)
+            .stroke(Stroke::new(1.0_f32, p.accent))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(egui::Margin::same(14))
             .show(ui, |ui| {
@@ -467,11 +687,15 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
                     RichText::new("Microsoft Device Login Flow")
                         .size(14.0)
                         .strong()
-                        .color(TEXT),
+                        .color(p.text),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("1. Open in browser:").size(12.5).color(TEXT2));
+                    ui.label(
+                        RichText::new("1. Open in browser:")
+                            .size(12.5)
+                            .color(p.text2),
+                    );
                     let uri = if code.verification_uri.trim().is_empty() {
                         "https://www.microsoft.com/link"
                     } else {
@@ -483,13 +707,13 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("2. Enter Code:").size(12.5).color(TEXT2));
+                    ui.label(RichText::new("2. Enter Code:").size(12.5).color(p.text2));
                     ui.label(
                         RichText::new(&code.user_code)
                             .size(16.0)
                             .strong()
                             .monospace()
-                            .color(crate::ui::theme::INFO),
+                            .color(p.info),
                     );
                     if ui.button("Copy Code").clicked() {
                         ui.ctx().copy_text(code.user_code.clone());
@@ -502,7 +726,7 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
                     ui.label(
                         RichText::new("Waiting for sign-in approval in browser...")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(p.muted),
                     );
                     if ui.button("Cancel").clicked() {
                         state.cancel_microsoft_login();
@@ -515,7 +739,7 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new("Requesting Microsoft login code...")
                     .size(12.5)
-                    .color(TEXT2),
+                    .color(p.text2),
             );
             if ui.button("Cancel").clicked() {
                 state.cancel_microsoft_login();
@@ -534,7 +758,7 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(format!("Error: {err}"))
                 .size(12.0)
-                .color(DANGER),
+                .color(p.danger),
         );
         ui.add_space(4.0);
         if ui.button("Try Again").clicked() {
@@ -547,11 +771,11 @@ fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(&state.onboarding_error)
                 .size(12.0)
-                .color(DANGER),
+                .color(p.danger),
         );
     }
 
-    ui.add_space(18.0);
+    ui.add_space(14.0);
 }
 
 fn onboarding_content_key(state: &AppState, step: usize) -> u64 {
@@ -575,6 +799,7 @@ fn onboarding_content_key(state: &AppState, step: usize) -> u64 {
 }
 
 fn offline_flow(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     crate::ui::components::field_label(ui, "Username");
     crate::ui::components::limited_text_edit(
         ui,
@@ -583,14 +808,23 @@ fn offline_flow(state: &mut AppState, ui: &mut egui::Ui) {
         crate::ui::components::limits::USERNAME,
         "3 to 16 letters, numbers or _",
     );
-    if let Some(name) = &state.config.profile {
-        provider_card(ui, &name.username, "No account required", "Offline");
-    }
+    ui.add_space(8.0);
+    let preview_name = if state.onboarding_user.trim().is_empty() {
+        state
+            .config
+            .profile
+            .as_ref()
+            .map(|p| p.username.as_str())
+            .unwrap_or("Explorer")
+    } else {
+        state.onboarding_user.trim()
+    };
+    companion_preview_card(ui, preview_name, false);
     if !state.onboarding_error.is_empty() {
         ui.add_space(8.0);
-        ui.label(RichText::new(&state.onboarding_error).color(DANGER));
+        ui.label(RichText::new(&state.onboarding_error).color(p.danger));
     }
-    ui.add_space(18.0);
+    ui.add_space(10.0);
 }
 
 pub fn complete_onboarding(state: &mut AppState, ctx: &egui::Context) -> bool {
@@ -624,6 +858,15 @@ pub fn complete_onboarding(state: &mut AppState, ctx: &egui::Context) -> bool {
     }
     state.onboarding_error.clear();
     state.config.completed_onboarding = true;
+    if state.onboarding_start_tour {
+        state.config.completed_tour = false;
+        state.tour_active = true;
+        state.tour_step = 0;
+    } else {
+        state.config.completed_tour = true;
+        state.tour_active = false;
+        state.tour_step = 0;
+    }
     state.save_config();
     state.page = crate::app::events::Page::Home;
 
@@ -640,6 +883,7 @@ pub fn complete_onboarding(state: &mut AppState, ctx: &egui::Context) -> bool {
 }
 
 fn defaults(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     heading(
         ui,
         "Launcher defaults",
@@ -648,7 +892,7 @@ fn defaults(state: &mut AppState, ui: &mut egui::Ui) {
 
     ui.checkbox(
         &mut state.onboarding_mem_auto,
-        RichText::new("Automatic memory").strong().color(TEXT),
+        RichText::new("Automatic memory").strong().color(p.text),
     );
     if state.onboarding_mem_auto {
         ui.label(
@@ -657,7 +901,7 @@ fn defaults(state: &mut AppState, ui: &mut egui::Ui) {
                 crate::utils::system::default_max_memory_mb() as f64 / 1024.0
             ))
             .size(type_scale::CAPTION)
-            .color(Color32::from_rgb(182, 189, 202)),
+            .color(p.text2),
         );
     } else {
         ui.add_space(4.0);
@@ -676,18 +920,18 @@ fn defaults(state: &mut AppState, ui: &mut egui::Ui) {
         }
     }
 
-    ui.add_space(16.0);
+    ui.add_space(12.0);
 
-    ui.label(RichText::new("Java runtime").strong().color(TEXT));
+    ui.label(RichText::new("Java runtime").strong().color(p.text));
     ui.label(
-        RichText::new("Automatic (Temurin)")
+        RichText::new("Automatic (Temurin) — downloaded only when needed.")
             .size(type_scale::CAPTION)
-            .color(Color32::from_rgb(182, 189, 202)),
+            .color(p.text2),
     );
 
-    ui.add_space(16.0);
+    ui.add_space(12.0);
 
-    ui.label(RichText::new("GPU preference").strong().color(TEXT));
+    ui.label(RichText::new("GPU preference").strong().color(p.text));
     ui.add_space(2.0);
     ui.add_enabled_ui(cfg!(target_os = "windows"), |ui| {
         egui::ComboBox::from_id_salt("onboarding-gpu-preference")
@@ -705,12 +949,29 @@ fn defaults(state: &mut AppState, ui: &mut egui::Ui) {
     ui.label(
         RichText::new("Windows only. System default lets Windows choose the GPU.")
             .size(type_scale::CAPTION)
-            .color(Color32::from_rgb(182, 189, 202)),
+            .color(p.text2),
+    );
+
+    ui.add_space(12.0);
+    let guide_name = state
+        .config
+        .active_account_ref()
+        .map(|acc| acc.username().to_string())
+        .unwrap_or_else(|| state.onboarding_user.clone());
+    let companion = crate::ui::tour::companion_for_username(&guide_name);
+    ui.checkbox(
+        &mut state.onboarding_start_tour,
+        RichText::new(format!(
+            "Start quick guided tour with {} (skippable anytime)",
+            companion.name
+        ))
+        .strong()
+        .color(p.text),
     );
 
     if !state.onboarding_error.is_empty() {
         ui.add_space(8.0);
-        ui.label(RichText::new(&state.onboarding_error).color(DANGER));
+        ui.label(RichText::new(&state.onboarding_error).color(p.danger));
     }
 }
 
@@ -855,6 +1116,16 @@ mod tests {
     }
 
     #[test]
+    fn intro_theme_picker_switches_theme_live() {
+        let mut h = Harness::new(0, "");
+        assert_eq!(h.state.config.theme, ThemeKind::Aether);
+        h.click("Paper");
+        assert_eq!(h.state.config.theme, ThemeKind::PaperLight);
+        h.click("Studio");
+        assert_eq!(h.state.config.ui_style, UiStyle::Studio);
+    }
+
+    #[test]
     fn username_step_advance_requires_a_valid_name() {
         let mut h = Harness::new(1, "ab");
         assert_eq!(
@@ -881,7 +1152,7 @@ mod tests {
     }
 
     #[test]
-    fn finishing_the_wizard_lands_on_home() {
+    fn finishing_the_wizard_lands_on_home_and_starts_tour_by_default() {
         let mut h = Harness::new(2, "Not_Subaka");
         assert_eq!(
             h.click("Open MONORYX"),
@@ -889,7 +1160,18 @@ mod tests {
             "step stays put, it completes instead"
         );
         assert!(h.state.config.completed_onboarding);
+        assert!(h.state.tour_active);
         assert_eq!(h.state.page, crate::app::events::Page::Home);
+    }
+
+    #[test]
+    fn finishing_the_wizard_respects_skipped_tour_checkbox() {
+        let mut h = Harness::new(2, "Not_Subaka");
+        h.state.onboarding_start_tour = false;
+        h.click("Open MONORYX");
+        assert!(h.state.config.completed_onboarding);
+        assert!(!h.state.tour_active);
+        assert!(h.state.config.completed_tour);
     }
 
     #[test]

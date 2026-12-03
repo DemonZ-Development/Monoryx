@@ -145,6 +145,7 @@ impl ModLoader for NeoForgeLoader {
                 natives: None,
                 extract: None,
                 url: Some(MAVEN_BASE.to_string()),
+                local: false,
             });
         }
         let jobs =

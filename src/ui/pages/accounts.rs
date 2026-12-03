@@ -2,10 +2,11 @@ use crate::account::offline::OfflineProfile;
 use crate::app::events::Page;
 use crate::app::state::AppState;
 use crate::ui::components::{badge_accent, badge_ok, card_frame, field_label, page_header};
-use crate::ui::theme::{DANGER, MUTED, TEXT, TEXT2, WARNING};
+use crate::ui::theme::palette;
 use egui::{CornerRadius, RichText, Stroke};
 
 pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     page_header(
         ui,
         "Accounts",
@@ -18,7 +19,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 RichText::new("Active account")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             if state.config.active_account().is_some() {
                 badge_ok(
@@ -63,7 +64,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                             RichText::new(account.username())
                                 .size(18.0)
                                 .strong()
-                                .color(TEXT),
+                                .color(p.text),
                         );
                         if account.is_offline() {
                             badge_accent(ui, "Offline Profile");
@@ -73,12 +74,12 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                     });
                     ui.add_space(2.0);
                     ui.collapsing("Account details", |ui| {
-                        ui.label(RichText::new("Player UUID:").size(11.5).color(MUTED));
+                        ui.label(RichText::new("Player UUID:").size(11.5).color(p.muted));
                         ui.label(
                             RichText::new(account.uuid().to_string())
                                 .size(11.5)
                                 .monospace()
-                                .color(TEXT2),
+                                .color(p.text2),
                         );
                     });
                 });
@@ -107,7 +108,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                     "No player account is currently configured. Configure an offline username or sign in with Microsoft below.",
                 )
                 .size(12.5)
-                .color(TEXT2),
+                .color(p.text2),
             );
         }
     });
@@ -120,7 +121,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 RichText::new("Offline Account")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             badge_accent(ui, "Offline");
         });
@@ -130,7 +131,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 "Play singleplayer and offline-mode servers. Servers that verify accounts require Microsoft sign-in.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         let current_username = state
@@ -150,7 +151,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Exit all running game instances before modifying your account.")
-                    .color(WARNING),
+                    .color(p.warning),
             );
         }
 
@@ -210,15 +211,15 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
         egui::CollapsingHeader::new(
             RichText::new("Advanced compatibility")
                 .size(12.5)
-                .color(TEXT2),
+                .color(p.text2),
         )
         .id_salt("accounts-advanced-compatibility")
         .default_open(false)
         .show(ui, |ui| {
             ui.add_space(4.0);
             egui::Frame::new()
-                .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                .stroke(Stroke::new(1.0_f32, crate::ui::theme::palette(ui.ctx()).border))
+                .fill(p.elevated2)
+                .stroke(Stroke::new(1.0_f32, p.border))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(14, 12))
                 .show(ui, |ui| {
@@ -227,7 +228,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                             RichText::new("Skin System & Server Compatibility")
                                 .size(12.5)
                                 .strong()
-                                .color(TEXT),
+                                .color(p.text),
                         );
                         badge_ok(ui, "Active");
                     });
@@ -237,17 +238,17 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                             "Offline profiles are deterministically generated using RFC 4122 UUID v3 (derived from OfflinePlayer:<username> via MD5) and standard Mojang profile structures. This provides native compatibility with SkinsRestorer, SkinSystem, and CustomSkinLoader across servers.",
                         )
                         .size(11.5)
-                        .color(TEXT2),
+                        .color(p.text2),
                     );
                     if let Some(prof) = &state.config.profile {
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Derived UUID:").size(11.0).color(MUTED));
+                            ui.label(RichText::new("Derived UUID:").size(11.0).color(p.muted));
                             ui.label(
                                 RichText::new(prof.uuid.to_string())
                                     .size(11.0)
                                     .monospace()
-                                    .color(TEXT2),
+                                    .color(p.text2),
                             );
                         });
                     }
@@ -282,7 +283,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                             "Tip: Type '/skin <name>' or upload skins on the Skins page for instant '/skin url' commands.",
                         )
                         .size(11.0)
-                        .color(MUTED),
+                        .color(p.muted),
                     );
                 });
         });
@@ -296,7 +297,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 RichText::new("Microsoft Account")
                     .size(16.0)
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
 
             if state.config.microsoft_profile.is_some() {
@@ -312,7 +313,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 "Sign in with your official Microsoft & Xbox Live account to join online multiplayer servers, access Minecraft Realms, and automatically sync your official Mojang capes and skins.",
             )
             .size(12.0)
-            .color(TEXT2),
+            .color(p.text2),
         );
 
         if let Some(err) = &state.ms_login_error {
@@ -320,7 +321,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new(format!("Error: {err}"))
                     .size(12.0)
-                    .color(DANGER),
+                    .color(p.danger),
             );
         }
 
@@ -328,11 +329,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
 
         if let Some(ms) = state.config.microsoft_profile.clone() {
             egui::Frame::new()
-                .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                .stroke(Stroke::new(
-                    1.0_f32,
-                    crate::ui::theme::palette(ui.ctx()).border,
-                ))
+                .fill(p.elevated2)
+                .stroke(Stroke::new(1.0_f32, p.border))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
@@ -349,7 +347,10 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(&ms.username).size(15.0).strong().color(TEXT),
+                                    RichText::new(&ms.username)
+                                        .size(15.0)
+                                        .strong()
+                                        .color(p.text),
                                 );
                                 if state.config.use_microsoft_auth {
                                     badge_ok(ui, "Active");
@@ -359,7 +360,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                                 RichText::new(ms.uuid.to_string())
                                     .size(11.0)
                                     .monospace()
-                                    .color(TEXT2),
+                                    .color(p.text2),
                             );
                         });
 
@@ -380,11 +381,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
         } else if state.ms_login_loading {
             if let Some(code) = state.ms_device_code.clone() {
                 egui::Frame::new()
-                    .fill(crate::ui::theme::palette(ui.ctx()).elevated2)
-                    .stroke(Stroke::new(
-                        1.0_f32,
-                        crate::ui::theme::palette(ui.ctx()).accent,
-                    ))
+                    .fill(p.elevated2)
+                    .stroke(Stroke::new(1.0_f32, p.accent))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(egui::Margin::same(14))
                     .show(ui, |ui| {
@@ -392,11 +390,15 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                             RichText::new("Microsoft Device Login Flow")
                                 .size(14.0)
                                 .strong()
-                                .color(TEXT),
+                                .color(p.text),
                         );
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("1. Open in browser:").size(12.5).color(TEXT2));
+                            ui.label(
+                                RichText::new("1. Open in browser:")
+                                    .size(12.5)
+                                    .color(p.text2),
+                            );
                             let uri = if code.verification_uri.trim().is_empty() {
                                 "https://www.microsoft.com/link"
                             } else {
@@ -408,13 +410,13 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("2. Enter Code:").size(12.5).color(TEXT2));
+                            ui.label(RichText::new("2. Enter Code:").size(12.5).color(p.text2));
                             ui.label(
                                 RichText::new(&code.user_code)
                                     .size(16.0)
                                     .strong()
                                     .monospace()
-                                    .color(crate::ui::theme::INFO),
+                                    .color(p.info),
                             );
                             if ui.button("Copy Code").clicked() {
                                 ui.ctx().copy_text(code.user_code.clone());
@@ -427,7 +429,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                             ui.label(
                                 RichText::new("Waiting for sign-in approval in browser...")
                                     .size(12.0)
-                                    .color(MUTED),
+                                    .color(p.muted),
                             );
                             if ui.button("Cancel").clicked() {
                                 state.cancel_microsoft_login();
@@ -440,7 +442,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                     ui.label(
                         RichText::new("Requesting Microsoft login code...")
                             .size(12.5)
-                            .color(TEXT2),
+                            .color(p.text2),
                     );
                     if ui.button("Cancel").clicked() {
                         state.cancel_microsoft_login();
@@ -461,7 +463,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                         "MONORYX uses its built-in client configuration by default. If you prefer to use your own Azure App registration, enter its Client ID below.",
                     )
                     .size(11.5)
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
                 ui.add_space(4.0);
                 field_label(ui, "Custom Client ID (Optional)");
@@ -507,6 +509,7 @@ fn sign_out_dialog(state: &mut AppState, ctx: &egui::Context) {
     if !state.confirm_sign_out {
         return;
     }
+    let p = palette(ctx);
     let mut finished = false;
     egui::Window::new("Sign out of Microsoft?")
         .order(egui::Order::Foreground)
@@ -519,7 +522,7 @@ fn sign_out_dialog(state: &mut AppState, ctx: &egui::Context) {
                     "MONORYX will forget the Microsoft account and delete its saved tokens from \
                      your system credential store. You will need to sign in again to play online.",
                 )
-                .color(TEXT2),
+                .color(p.text2),
             );
             ui.horizontal(|ui| {
                 if crate::ui::components::danger_button(ui, "Sign out").clicked() {

@@ -9,6 +9,7 @@ pub enum Page {
     #[default]
     Home,
     Instances,
+    Servers,
     Skins,
     Worlds,
     Discover,
@@ -27,6 +28,7 @@ impl Page {
             Self::Onboarding => "Welcome",
             Self::Home => "Home",
             Self::Instances => "Instances",
+            Self::Servers => "Servers",
             Self::Skins => "Skins",
             Self::Worlds => "Worlds & Files",
             Self::Discover => "Discover",
@@ -39,10 +41,11 @@ impl Page {
             Self::Logs => "Logs",
         }
     }
-    pub const fn all() -> [Self; 12] {
+    pub const fn all() -> [Self; 13] {
         [
             Self::Home,
             Self::Instances,
+            Self::Servers,
             Self::Skins,
             Self::Worlds,
             Self::Discover,
@@ -59,6 +62,7 @@ impl Page {
     pub fn from_page_str(s: &str) -> Self {
         match s {
             "instances" => Self::Instances,
+            "servers" => Self::Servers,
             "skins" => Self::Skins,
             "worlds" => Self::Worlds,
             "discover" => Self::Discover,
@@ -77,6 +81,7 @@ impl Page {
             Self::Onboarding => "onboarding",
             Self::Home => "home",
             Self::Instances => "instances",
+            Self::Servers => "servers",
             Self::Skins => "skins",
             Self::Worlds => "worlds",
             Self::Discover => "discover",
@@ -123,6 +128,7 @@ pub enum AppEvent {
     ),
     InstanceDuplicated(String, std::result::Result<String, String>),
     OpenModpack(std::path::PathBuf),
+    ServerPinged(String, crate::instance::servers::ServerPingResult),
     Notice(String),
     Error(String),
     VersionsLoaded(std::result::Result<VersionManifest, String>),

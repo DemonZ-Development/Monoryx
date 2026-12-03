@@ -1,3 +1,144 @@
+#[cfg(target_os = "windows")]
+pub fn copy_image_file_to_clipboard(path: &std::path::Path) -> Result<(), String> {
+    let rgba = image::open(path)
+        .map_err(|e| format!("Could not read image: {e}"))?
+        .to_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 36_000_000 {
+        return Err("Image dimensions are invalid or too large.".to_string());
+    }
+    let header_size = 40usize;
+    let pixel_bytes = (width as usize) * (height as usize) * 4;
+    let total_size = header_size + pixel_bytes;
+    let mut dib = Vec::with_capacity(total_size);
+    dib.extend_from_slice(&(header_size as u32).to_le_bytes());
+    dib.extend_from_slice(&(width as i32).to_le_bytes());
+    dib.extend_from_slice(&(height as i32).to_le_bytes());
+    dib.extend_from_slice(&1u16.to_le_bytes());
+    dib.extend_from_slice(&32u16.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    dib.extend_from_slice(&(pixel_bytes as u32).to_le_bytes());
+    dib.extend_from_slice(&0i32.to_le_bytes());
+    dib.extend_from_slice(&0i32.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+
+    for y in (0..height).rev() {
+        for x in 0..width {
+            let px = rgba.get_pixel(x, y).0;
+            dib.push(px[2]);
+            dib.push(px[1]);
+            dib.push(px[0]);
+            dib.push(px[3]);
+        }
+    }
+
+    const GMEM_MOVEABLE: u32 = 0x0002;
+    const CF_DIB: u32 = 8;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut core::ffi::c_void;
+        fn GlobalLock(hmem: *mut core::ffi::c_void) -> *mut u8;
+        fn GlobalUnlock(hmem: *mut core::ffi::c_void) -> i32;
+        fn GlobalFree(hmem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut core::ffi::c_void) -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(format: u32, hmem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn CloseClipboard() -> i32;
+    }
+
+    unsafe {
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, dib.len());
+        if hmem.is_null() {
+            return Err("Could not allocate clipboard buffer.".to_string());
+        }
+        let ptr = GlobalLock(hmem);
+        if ptr.is_null() {
+            GlobalFree(hmem);
+            return Err("Could not lock clipboard buffer.".to_string());
+        }
+        core::ptr::copy_nonoverlapping(dib.as_ptr(), ptr, dib.len());
+        GlobalUnlock(hmem);
+
+        if OpenClipboard(core::ptr::null_mut()) == 0 {
+            GlobalFree(hmem);
+            return Err("Clipboard is currently busy.".to_string());
+        }
+        EmptyClipboard();
+        let placed = SetClipboardData(CF_DIB, hmem);
+        CloseClipboard();
+        if placed.is_null() {
+            GlobalFree(hmem);
+            return Err("Could not copy image to clipboard.".to_string());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn copy_image_file_to_clipboard(path: &std::path::Path) -> Result<(), String> {
+    let escaped = path.display().to_string().replace('"', "\\\"");
+    let script = format!("set the clipboard to (read (POSIX file \"{escaped}\") as «class PNGf»)");
+    let status = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Could not copy image to clipboard.".to_string())
+    }
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+pub fn copy_image_file_to_clipboard(path: &std::path::Path) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    for (cmd, args) in [
+        ("wl-copy", &["--type", "image/png"][..]),
+        (
+            "xclip",
+            &["-selection", "clipboard", "-t", "image/png", "-i"][..],
+        ),
+    ] {
+        if let Ok(mut child) = std::process::Command::new(cmd)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                use std::io::Write as _;
+                let _ = stdin.write_all(&bytes);
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                return Ok(());
+            }
+        }
+    }
+    Err("Install wl-copy or xclip to copy images to clipboard.".to_string())
+}
+
+#[cfg(target_os = "windows")]
+pub fn trim_process_memory() {
+    extern "system" {
+        fn SetProcessWorkingSetSize(
+            process: *mut core::ffi::c_void,
+            minimum_working_set_size: usize,
+            maximum_working_set_size: usize,
+        ) -> i32;
+    }
+    unsafe {
+        let handle = windows_sys::Win32::System::Threading::GetCurrentProcess();
+        let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn trim_process_memory() {}
+
 #[must_use]
 pub fn total_memory_mb() -> u64 {
     #[cfg(target_os = "windows")]

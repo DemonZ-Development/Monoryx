@@ -337,6 +337,126 @@ fn review_home_worlds_crash_and_discord_layouts() {
             ThemeKind::Monochrome,
             false,
         ),
+        (
+            "home-aether",
+            Page::Home,
+            1280,
+            800,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "studio-home-aether",
+            Page::Home,
+            1280,
+            800,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "rail-home-emerald",
+            Page::Home,
+            1280,
+            800,
+            ThemeKind::Emerald,
+            false,
+        ),
+        (
+            "home-paper-light",
+            Page::Home,
+            1280,
+            800,
+            ThemeKind::PaperLight,
+            false,
+        ),
+        (
+            "home-frost-light",
+            Page::Home,
+            1280,
+            800,
+            ThemeKind::FrostLight,
+            false,
+        ),
+        (
+            "changelog-modal",
+            Page::Home,
+            1280,
+            800,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "settings-appearance-aether",
+            Page::Settings,
+            1280,
+            900,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "new-custom-loader",
+            Page::Instances,
+            900,
+            640,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "onboarding-aether",
+            Page::Onboarding,
+            1280,
+            760,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "onboarding-paper-light",
+            Page::Onboarding,
+            1280,
+            760,
+            ThemeKind::PaperLight,
+            false,
+        ),
+        (
+            "tour-intro-aether",
+            Page::Home,
+            1280,
+            760,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "tour-home-aether",
+            Page::Home,
+            1280,
+            760,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "tour-appearance-aether",
+            Page::Settings,
+            1280,
+            760,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "servers-aether",
+            Page::Servers,
+            1280,
+            760,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "skins-aether",
+            Page::Skins,
+            1280,
+            760,
+            ThemeKind::Aether,
+            false,
+        ),
     ] {
         let is_halloween = label == "home-halloween";
         let ctx = egui::Context::default();
@@ -405,12 +525,127 @@ fn review_home_worlds_crash_and_discord_layouts() {
             Some(crate::account::offline::OfflineProfile::new("PreviewPlayer").unwrap())
         };
         state.config.theme = theme;
-        if label.starts_with("topbar-") {
+        if label.starts_with("rail-") {
+            state.config.ui_layout = crate::config::UiLayout::Rail;
+        } else if label.starts_with("topbar-")
+            || label.starts_with("studio-")
+            || label == "home-aether"
+            || label == "home-paper-light"
+            || label == "changelog-modal"
+            || label == "settings-appearance-aether"
+        {
             state.config.ui_layout = crate::config::UiLayout::Topbar;
         } else {
             state.config.ui_layout = crate::config::UiLayout::Sidebar;
         }
-        crate::ui::theme::apply_selected_theme(&ctx, theme);
+        if label.starts_with("studio-")
+            || label == "rail-home-emerald"
+            || label == "home-paper-light"
+            || label.starts_with("tour-")
+        {
+            state.config.ui_style = crate::config::UiStyle::Studio;
+        }
+        if label == "tour-intro-aether" {
+            state.tour_active = true;
+            state.tour_step = 0;
+        }
+        if label == "tour-home-aether" {
+            state.tour_active = true;
+            state.tour_step = 1;
+        }
+        if label == "tour-appearance-aether" {
+            state.tour_active = true;
+            state.tour_step = 6;
+            crate::ui::pages::settings::select_appearance_tab(&ctx);
+        }
+        if label == "studio-home-aether" || label == "servers-aether" {
+            state.saved_servers.insert(
+                first.id.clone(),
+                vec![
+                    crate::instance::servers::SavedServer {
+                        name: "Nexeu Survival".into(),
+                        ip: "play.nexeu.net".into(),
+                        normalized_ip: "play.nexeu.net".into(),
+                        icon_base64: None,
+                    },
+                    crate::instance::servers::SavedServer {
+                        name: "Hypixel Network".into(),
+                        ip: "mc.hypixel.net".into(),
+                        normalized_ip: "mc.hypixel.net".into(),
+                        icon_base64: None,
+                    },
+                ],
+            );
+            state.server_pings.insert(
+                "play.nexeu.net".into(),
+                crate::instance::servers::ServerPingResult {
+                    online: true,
+                    latency_ms: 28,
+                    players_online: Some(142),
+                    players_max: Some(500),
+                    version: Some("1.21.1".into()),
+                    motd: "Season 4 · Custom Biomes & Clans".into(),
+                    error: None,
+                },
+            );
+            state.server_pings.insert(
+                "mc.hypixel.net".into(),
+                crate::instance::servers::ServerPingResult {
+                    online: true,
+                    latency_ms: 46,
+                    players_online: Some(38420),
+                    players_max: Some(200000),
+                    version: Some("1.8 - 1.21".into()),
+                    motd: "Hypixel Network [1.8-1.21]".into(),
+                    error: None,
+                },
+            );
+            if let Some(inst) = state.instance_list.iter_mut().find(|c| c.id == first.id) {
+                inst.record_server_playtime("play.nexeu.net", 14_700);
+                inst.record_server_playtime("mc.hypixel.net", 4_320);
+                for (mins, tgt) in [
+                    (35u64, Some("Cozy home")),
+                    (62, Some("play.nexeu.net")),
+                    (24, None),
+                    (95, Some("play.nexeu.net")),
+                    (48, Some("mc.hypixel.net")),
+                    (78, Some("play.nexeu.net")),
+                ] {
+                    inst.record_session(
+                        "2026-11-24T18:00:00Z".into(),
+                        mins * 60,
+                        tgt.map(str::to_string),
+                    );
+                }
+            }
+            if label == "servers-aether" {
+                state.config.ui_style = crate::config::UiStyle::Studio;
+            }
+        }
+        if label == "skins-aether" {
+            let skins_dir = state.paths.root().join("skins");
+            std::fs::create_dir_all(&skins_dir).unwrap();
+            std::fs::write(
+                skins_dir.join("PreviewPlayer.png"),
+                include_bytes!("../../assets/skins/alex.png"),
+            )
+            .unwrap();
+        }
+        if label == "changelog-modal" {
+            state.changelog_modal = Some(crate::ui::changelog::ChangelogModal::WhatsNew(
+                env!("CARGO_PKG_VERSION").to_string(),
+            ));
+        }
+        crate::ui::theme::apply_appearance(
+            &ctx,
+            state.config.theme,
+            state.config.custom_accent,
+            state.config.ui_style,
+            state.config.ui_density,
+            &state.config.font,
+            state.config.font_scale,
+            &state.paths.fonts_dir(),
+        );
         state.selected_instance = Some(first.id.clone());
         state
             .mod_counts
@@ -582,7 +817,11 @@ fn review_home_worlds_crash_and_discord_layouts() {
             state.new_draft.name = "Survival with friends".into();
             state.new_draft.version = "1.21.1".into();
             state.new_draft.versions = vec!["1.21.1".into(), "1.20.1".into(), "1.19.4".into()];
-            state.new_draft.step = if label == "new-loader-small" { 1 } else { 0 };
+            state.new_draft.step = if label == "new-loader-small" || label == "new-custom-loader" {
+                1
+            } else {
+                0
+            };
         }
 
         if label == "new-loader-small" {
@@ -590,6 +829,10 @@ fn review_home_worlds_crash_and_discord_layouts() {
             state.new_draft.loader_version = "0.16.14".into();
             state.new_draft.loader_versions = vec!["0.16.14".into(), "0.16.13".into()];
             state.new_draft.loader_fetch_key = "1.21.1::fabric".into();
+        }
+        if label == "new-custom-loader" {
+            state.new_draft.loader = crate::instance::LoaderKind::Custom;
+            state.new_draft.custom_software_label = "Custom Client".into();
         }
         if page == Page::Downloads {
             state
@@ -787,7 +1030,9 @@ fn raster(
     width: u32,
     height: u32,
 ) -> image::RgbaImage {
-    let mut canvas = image::RgbaImage::from_pixel(width, height, image::Rgba([13, 14, 16, 255]));
+    let bg = crate::ui::theme::palette(ctx).bg;
+    let mut canvas =
+        image::RgbaImage::from_pixel(width, height, image::Rgba([bg.r(), bg.g(), bg.b(), 255]));
     for clipped in ctx.tessellate(output.shapes, 1.0) {
         let egui::epaint::Primitive::Mesh(mesh) = clipped.primitive else {
             continue;

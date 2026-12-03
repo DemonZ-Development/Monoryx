@@ -1,12 +1,14 @@
-use crate::app::state::{AppState, WorldActionKind};
+use crate::app::state::{AppState, WorldActionKind, WorldsTab};
 use crate::ui::components::{
-    card_frame, content_primary_button, page_header, secondary_button, tab_button,
+    card_frame, content_primary_button, open_folder_split_button, page_header, secondary_button,
+    tab_button,
 };
-use crate::ui::theme::{format_bytes, MUTED, TEXT, TEXT2};
+use crate::ui::theme::{format_bytes, palette};
 use egui::{RichText, Stroke};
 use std::path::PathBuf;
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     page_header(
         ui,
         "Worlds & Files",
@@ -14,12 +16,34 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
     );
     ui.horizontal_wrapped(|ui| {
         let mut selection = state.selected_instance.clone();
-        let selected = state.selected().map(|instance| format!("{} · {} · {}", instance.name, instance.minecraft_version, instance.loader.display_name())).unwrap_or_else(|| "Choose an instance".to_string());
-        egui::ComboBox::from_id_salt("worlds-instance").width(270.0).selected_text(selected).show_ui(ui, |ui| {
-            for instance in &state.instance_list {
-                ui.selectable_value(&mut selection, Some(instance.id.clone()), format!("{} · {} · {}", instance.name, instance.minecraft_version, instance.loader.display_name()));
-            }
-        });
+        let selected = state
+            .selected()
+            .map(|instance| {
+                format!(
+                    "{} · {} · {}",
+                    instance.name,
+                    instance.minecraft_version,
+                    instance.loader_badge()
+                )
+            })
+            .unwrap_or_else(|| "Choose an instance".to_string());
+        egui::ComboBox::from_id_salt("worlds-instance")
+            .width(270.0)
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                for instance in &state.instance_list {
+                    ui.selectable_value(
+                        &mut selection,
+                        Some(instance.id.clone()),
+                        format!(
+                            "{} · {} · {}",
+                            instance.name,
+                            instance.minecraft_version,
+                            instance.loader_badge()
+                        ),
+                    );
+                }
+            });
         if selection != state.selected_instance {
             state.selected_instance = selection;
             state.worlds.relative = PathBuf::new();
@@ -30,17 +54,45 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             state.refresh_library();
             state.refresh_worlds();
         }
-        if secondary_button(ui, "Refresh").clicked() { state.refresh_worlds(); }
+        if secondary_button(ui, "Refresh").clicked() {
+            state.refresh_worlds();
+        }
+        if let Some(cfg) = state.selected() {
+            open_folder_split_button(
+                ui,
+                "worlds-open-folder",
+                &state.instances.game_dir(&cfg.id),
+                None,
+                "Open Folder",
+            );
+        }
         ui.add_enabled_ui(!state.worlds.busy, |ui| {
-            if secondary_button(ui, "Import instance").on_hover_text("Copy an existing Minecraft game folder into a new instance using this version and loader.").clicked() {
-                if let (Some(path), Some(template)) = (rfd::FileDialog::new().pick_folder(), state.selected()) {
-                    state.run_world_action(WorldActionKind::ImportGameFolder(path, Box::new(template)));
+            if secondary_button(ui, "Import instance")
+                .on_hover_text(
+                    "Copy an existing Minecraft game folder into a new instance using this version and loader.",
+                )
+                .clicked()
+            {
+                if let (Some(path), Some(template)) =
+                    (rfd::FileDialog::new().pick_folder(), state.selected())
+                {
+                    state.run_world_action(WorldActionKind::ImportGameFolder(
+                        path,
+                        Box::new(template),
+                    ));
                 }
             }
         });
         if state.worlds.loading || state.worlds.files_loading || state.worlds.busy {
             ui.spinner();
-            ui.label(RichText::new(if state.worlds.busy { "Working..." } else { "Refreshing..." }).color(TEXT2));
+            ui.label(
+                RichText::new(if state.worlds.busy {
+                    "Working..."
+                } else {
+                    "Refreshing..."
+                })
+                .color(p.text2),
+            );
         }
     });
     if state.selected().is_none() {
@@ -50,38 +102,58 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         return;
     }
     ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if tab_button(ui, "Worlds & backups", !state.worlds.show_files).clicked() {
-            state.worlds.show_files = false;
+    let tabs_resp = ui.horizontal(|ui| {
+        if tab_button(
+            ui,
+            "Worlds & backups",
+            state.worlds.tab == WorldsTab::Worlds,
+        )
+        .clicked()
+        {
+            state.worlds.tab = WorldsTab::Worlds;
         }
-        if tab_button(ui, "Files", state.worlds.show_files).clicked() {
-            state.worlds.show_files = true;
+        if tab_button(ui, "Files", state.worlds.tab == WorldsTab::Files).clicked() {
+            state.worlds.tab = WorldsTab::Files;
         }
     });
+    crate::ui::tour::register_anchor(
+        ui.ctx(),
+        crate::ui::tour::TourAnchor::WorldsTabs,
+        tabs_resp.response.rect,
+    );
     if !state.worlds.error.is_empty() {
-        ui.colored_label(crate::ui::theme::DANGER, &state.worlds.error);
+        ui.colored_label(p.danger, &state.worlds.error);
     }
     ui.add_space(8.0);
-    if state.worlds.show_files {
-        show_files(state, ui);
-    } else {
-        show_worlds(state, ui);
+    match state.worlds.tab {
+        WorldsTab::Worlds => show_worlds(state, ui),
+        WorldsTab::Files => show_files(state, ui),
     }
 }
 
-fn import_world(state: &mut AppState) {
+fn import_world_folder(state: &mut AppState) {
     if let Some(path) = rfd::FileDialog::new().pick_folder() {
         state.run_world_action(WorldActionKind::ImportWorld(path));
     }
 }
 
+fn import_world_archive(state: &mut AppState) {
+    if let Some(path) = rfd::FileDialog::new()
+        .add_filter("Minecraft World Archive", &["zip"])
+        .pick_file()
+    {
+        state.run_world_action(WorldActionKind::ImportWorld(path));
+    }
+}
+
 fn panel_heading(ui: &mut egui::Ui, title: &str, count: usize) {
-    ui.label(RichText::new(title).size(17.0).strong().color(TEXT));
-    ui.label(RichText::new(count.to_string()).size(12.0).color(MUTED));
+    let p = palette(ui.ctx());
+    ui.label(RichText::new(title).size(17.0).strong().color(p.text));
+    ui.label(RichText::new(count.to_string()).size(12.0).color(p.muted));
 }
 
 fn empty_panel(ui: &mut egui::Ui, backup: bool, title: &str, detail: &str) {
-    let p = crate::ui::theme::palette(ui.ctx());
+    let p = palette(ui.ctx());
     ui.add_space(16.0);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 58.0), egui::Sense::hover());
@@ -131,13 +203,14 @@ fn empty_panel(ui: &mut egui::Ui, backup: bool, title: &str, detail: &str) {
             .circle_filled(center + egui::vec2(12.0, -9.0), 3.0, p.accent);
     }
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(title).size(15.0).strong().color(TEXT));
-        ui.add(egui::Label::new(RichText::new(detail).size(12.0).color(TEXT2)).wrap());
+        ui.label(RichText::new(title).size(15.0).strong().color(p.text));
+        ui.add(egui::Label::new(RichText::new(detail).size(12.0).color(p.text2)).wrap());
     });
     ui.add_space(18.0);
 }
 
 fn show_worlds(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     if ui.available_width() >= 760.0 {
         ui.columns(2, |columns| {
             world_panel(state, &mut columns[0]);
@@ -154,12 +227,12 @@ fn show_worlds(state: &mut AppState, ui: &mut egui::Ui) {
             RichText::new("Instance folders")
                 .size(15.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.label(
-            RichText::new("Browse the files used by this instance.")
+            RichText::new("Browse or open the folders used by this instance.")
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
         ui.add_space(6.0);
         let id = state.selected_instance.clone().unwrap_or_default();
@@ -171,18 +244,28 @@ fn show_worlds(state: &mut AppState, ui: &mut egui::Ui) {
                 format!("{} worlds", state.worlds.snapshot.worlds.len()),
             ),
             ("mods", "Mods", format!("{mods} enabled")),
+            (
+                "resourcepacks",
+                "Resource Packs",
+                "Texture packs".to_string(),
+            ),
+            (
+                "shaderpacks",
+                "Shader Packs",
+                "Iris & OptiFine shaders".to_string(),
+            ),
             ("config", "Config", "Game and mod settings".to_string()),
         ];
-        let columns = if ui.available_width() >= 700.0 { 4 } else { 2 };
+        let columns = if ui.available_width() >= 760.0 { 5 } else { 2 };
         for chunk in folders.chunks(columns) {
             ui.columns(columns, |uis| {
                 for (index, (folder, label, description)) in chunk.iter().enumerate() {
                     let ui = &mut uis[index];
                     if secondary_button(ui, label).clicked() {
-                        state.worlds.show_files = true;
+                        state.worlds.tab = crate::app::state::WorldsTab::Files;
                         navigate_folder(state, PathBuf::from(folder));
                     }
-                    ui.label(RichText::new(description).size(11.5).color(TEXT2));
+                    ui.label(RichText::new(description).size(11.5).color(p.text2));
                 }
             });
         }
@@ -190,19 +273,37 @@ fn show_worlds(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn world_panel(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             panel_heading(ui, "Your worlds", state.worlds.snapshot.worlds.len());
             ui.add_enabled_ui(!state.worlds.busy && !world_is_running(state), |ui| {
-                if secondary_button(ui, "Import world").clicked() {
-                    import_world(state);
-                }
+                ui.menu_button("Import world", |ui| {
+                    if ui
+                        .button("From folder…")
+                        .on_hover_text(
+                            "Import a world folder, an extracted map folder, or a saves folder",
+                        )
+                        .clicked()
+                    {
+                        import_world_folder(state);
+                        ui.close();
+                    }
+                    if ui
+                        .button("From archive (.zip)…")
+                        .on_hover_text("Import a zipped Minecraft world or world backup")
+                        .clicked()
+                    {
+                        import_world_archive(state);
+                        ui.close();
+                    }
+                });
             });
         });
         ui.label(
-            RichText::new("Choose a world to see its details and saved copies.")
+            RichText::new("Choose a world to see its details, play directly, or back up.")
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
         ui.add_space(6.0);
         if state.worlds.snapshot.worlds.is_empty() && state.worlds.snapshot.backups.is_empty() {
@@ -352,9 +453,9 @@ fn world_row(
             rect.right_bottom() - egui::vec2(10.0, 8.0),
         ));
         for (y, text, size, color) in [
-            (15.0, name, 15.0, TEXT),
-            (40.0, subtitle, 11.5, TEXT2),
-            (63.0, detail, 11.0, MUTED),
+            (15.0, name, 15.0, p.text),
+            (40.0, subtitle, 11.5, p.text2),
+            (63.0, detail, 11.0, p.muted),
         ] {
             painter.text(
                 rect.left_top() + egui::vec2(80.0, y),
@@ -380,6 +481,7 @@ fn world_row(
 }
 
 fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         let Some(selected) = state.worlds.selected_world.clone() else {
             empty_panel(ui, true, "A little peace of mind", "Select a world to make a backup. You can restore it as a separate save whenever you need it.");
@@ -408,7 +510,7 @@ fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
             )
             .size(21.0)
             .strong()
-            .color(TEXT),
+            .color(p.text),
         );
         if let Some(world) = &world {
             ui.horizontal_wrapped(|ui| {
@@ -425,7 +527,7 @@ fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
                             .map(format_bytes)
                             .unwrap_or_else(|| "Size unavailable".into()),
                     )
-                    .color(TEXT2),
+                    .color(p.text2),
                 );
             });
             let date: chrono::DateTime<chrono::Local> =
@@ -440,12 +542,12 @@ fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
                     },
                     date.format("%b %d, %Y at %I:%M %p")
                 ))
-                .color(TEXT2),
+                .color(p.text2),
             );
             ui.label(
                 RichText::new(format!("Folder: {}", world.name))
                     .size(11.5)
-                    .color(MUTED),
+                    .color(p.muted),
             );
         }
         if let Some(backup) = backups.first() {
@@ -455,22 +557,42 @@ fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
                     "Latest backup · {}",
                     date.format("%b %d at %I:%M %p")
                 ))
-                .color(crate::ui::theme::palette(ui.ctx()).accent),
+                .color(p.accent),
             );
         } else {
-            ui.label(RichText::new("This world hasn't been backed up yet.").color(TEXT2));
+            ui.label(RichText::new("This world hasn't been backed up yet.").color(p.text2));
         }
         ui.add_space(6.0);
         let running = world_is_running(state);
         if running {
             ui.label(
                 RichText::new("Close Minecraft first so your backup includes the latest save.")
-                    .color(crate::ui::theme::WARNING),
+                    .color(p.warning),
             );
         }
         ui.horizontal_wrapped(|ui| {
+            if let Some(cfg) = state.selected() {
+                if world.is_some()
+                    && crate::minecraft::launcher::supports_quick_play(&cfg.minecraft_version)
+                {
+                    ui.add_enabled_ui(!running && !state.worlds.busy, |ui| {
+                        if content_primary_button(ui, "▶ Play World")
+                            .on_hover_text(
+                                "Launch Minecraft and load directly into this world (Quick Play)",
+                            )
+                            .clicked()
+                        {
+                            crate::app::tasks::play_instance_world(
+                                state,
+                                cfg.id.clone(),
+                                Some(selected.clone()),
+                            );
+                        }
+                    });
+                }
+            }
             ui.add_enabled_ui(world.is_some() && !state.worlds.busy && !running, |ui| {
-                if content_primary_button(ui, "Back up now").clicked() {
+                if secondary_button(ui, "Back up now").clicked() {
                     state.run_world_action(WorldActionKind::BackUp(selected.clone()));
                 }
             });
@@ -488,11 +610,11 @@ fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new("Restore creates another world. Your current save stays as it is.")
                 .size(12.0)
-                .color(TEXT2),
+                .color(p.text2),
         );
         if backups.is_empty() {
             ui.add_space(8.0);
-            ui.label(RichText::new("Your first backup will appear here.").color(MUTED));
+            ui.label(RichText::new("Your first backup will appear here.").color(p.muted));
         }
         egui::ScrollArea::vertical()
             .id_salt("world-backups-list")
@@ -504,10 +626,10 @@ fn backup_panel(state: &mut AppState, ui: &mut egui::Ui) {
                     ui.label(
                         RichText::new(date.format("%b %d, %Y · %I:%M %p").to_string())
                             .strong()
-                            .color(TEXT),
+                            .color(p.text),
                     );
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(format_bytes(backup.bytes)).color(TEXT2));
+                        ui.label(RichText::new(format_bytes(backup.bytes)).color(p.text2));
                         ui.add_enabled_ui(!state.worlds.busy && !running, |ui| {
                             if secondary_button(ui, "Restore as a new world").clicked() {
                                 state.run_world_action(WorldActionKind::Restore(backup.file_name));
@@ -528,6 +650,7 @@ fn navigate_folder(state: &mut AppState, relative: PathBuf) {
 }
 
 fn show_files(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     let Some(id) = state.selected_instance.clone() else {
         return;
     };
@@ -545,7 +668,7 @@ fn show_files(state: &mut AppState, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(state.worlds.relative.display().to_string())
                 .monospace()
-                .color(TEXT2),
+                .color(p.text2),
         );
         if secondary_button(ui, "Open in Explorer").clicked() {
             let _ = open::that(state.instances.game_dir(&id).join(&state.worlds.relative));
@@ -565,17 +688,18 @@ fn show_files(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn file_list(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
         ui.label(
             RichText::new("Folders and files")
                 .size(15.0)
                 .strong()
-                .color(TEXT),
+                .color(p.text),
         );
         ui.separator();
         let entries = state.worlds.entries.clone();
         if entries.is_empty() && !state.worlds.files_loading {
-            ui.label(RichText::new("This folder is empty.").color(TEXT2));
+            ui.label(RichText::new("This folder is empty.").color(p.text2));
         }
         egui::ScrollArea::vertical()
             .id_salt("instance-file-list")
@@ -605,14 +729,15 @@ fn file_list(state: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn file_preview(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
     card_frame(ui, |ui| {
-        ui.label(RichText::new("Preview").size(15.0).strong().color(TEXT));
+        ui.label(RichText::new("Preview").size(15.0).strong().color(p.text));
         ui.separator();
         if let Some((path, content)) = &state.worlds.preview {
             ui.label(
                 RichText::new(path.file_name().unwrap_or_default().to_string_lossy())
                     .strong()
-                    .color(TEXT),
+                    .color(p.text),
             );
             egui::ScrollArea::both()
                 .id_salt("instance-text-preview")
