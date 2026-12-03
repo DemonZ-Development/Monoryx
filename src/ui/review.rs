@@ -450,6 +450,30 @@ fn review_home_worlds_crash_and_discord_layouts() {
             false,
         ),
         (
+            "discover-aether",
+            Page::Discover,
+            1440,
+            860,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "library-aether",
+            Page::Library,
+            1280,
+            840,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
+            "worlds-aether",
+            Page::Worlds,
+            1280,
+            800,
+            ThemeKind::Aether,
+            false,
+        ),
+        (
             "skins-aether",
             Page::Skins,
             1280,
@@ -542,6 +566,9 @@ fn review_home_worlds_crash_and_discord_layouts() {
             || label == "rail-home-emerald"
             || label == "home-paper-light"
             || label.starts_with("tour-")
+            || label == "discover-aether"
+            || label == "library-aether"
+            || label == "worlds-aether"
         {
             state.config.ui_style = crate::config::UiStyle::Studio;
         }
@@ -888,14 +915,109 @@ fn review_home_worlds_crash_and_discord_layouts() {
         if page == Page::Discover {
             state.search.loader = "fabric".into();
             state.search.game_version = "1.21.1".into();
-            state.search_total = 4;
-            state.search_results = ["Sodium", "Fabric API", "Iris Shaders", "A mod with a long title for the narrow layout"]
-                .into_iter().enumerate().map(|(index, name)| serde_json::from_value(serde_json::json!({
-                    "slug": format!("review-{index}"), "title": name,
-                    "description": "A Minecraft mod that improves performance and adds useful features to your world.",
-                    "author": "Example author", "downloads": 12345678, "project_type": "mod",
-                    "categories": ["fabric", "optimization"], "versions": ["1.21.1"]
-                })).unwrap()).collect();
+            if label == "discover-aether" {
+                state.mark_ready_for_preview(first.id.clone());
+                state.search_total = 4;
+                let showcase = [
+                    (
+                        "sodium",
+                        "Sodium",
+                        "Modern rendering engine and client-side optimization mod for Minecraft.",
+                        "jellysquid3",
+                        94_200_000u64,
+                        ["fabric", "optimization"],
+                        [52u8, 211, 153],
+                    ),
+                    (
+                        "fabric-api",
+                        "Fabric API",
+                        "Lightweight and modular API providing common hooks for Fabric mods.",
+                        "modmuss50",
+                        148_500_000u64,
+                        ["fabric", "library"],
+                        [219u8, 198, 165],
+                    ),
+                    (
+                        "iris",
+                        "Iris Shaders",
+                        "Modern shader loader intended to be compatible with existing OptiFine shader packs.",
+                        "coderbot",
+                        68_400_000u64,
+                        ["fabric", "shaders"],
+                        [124u8, 156, 255],
+                    ),
+                    (
+                        "lithium",
+                        "Lithium",
+                        "General-purpose optimization mod that improves game physics, mob AI, and chunk ticking.",
+                        "jellysquid3",
+                        59_100_000u64,
+                        ["fabric", "optimization"],
+                        [244u8, 114, 182],
+                    ),
+                ];
+                state.search_results = showcase
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, (slug, title, desc, author, dl, cats, rgb))| {
+                        let icon_url = format!("https://monoryx.review/icon-{idx}.png");
+                        let size = 64usize;
+                        let mut pixels = Vec::with_capacity(size * size);
+                        for y in 0..size {
+                            for x in 0..size {
+                                let edge = x < 4 || y < 4 || x >= size - 4 || y >= size - 4;
+                                let inner =
+                                    (16..size - 16).contains(&x) && (16..size - 16).contains(&y);
+                                let c = if edge {
+                                    egui::Color32::from_rgb(
+                                        (u16::from(rgb[0]) * 6 / 10) as u8,
+                                        (u16::from(rgb[1]) * 6 / 10) as u8,
+                                        (u16::from(rgb[2]) * 6 / 10) as u8,
+                                    )
+                                } else if inner {
+                                    egui::Color32::from_rgb(
+                                        rgb[0].saturating_add(36),
+                                        rgb[1].saturating_add(36),
+                                        rgb[2].saturating_add(36),
+                                    )
+                                } else {
+                                    egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+                                };
+                                pixels.push(c);
+                            }
+                        }
+                        state.thumbnails.insert(
+                            icon_url.clone(),
+                            ctx.load_texture(
+                                format!("discover-aether-icon-{idx}"),
+                                egui::ColorImage::new([size, size], pixels),
+                                egui::TextureOptions::LINEAR,
+                            ),
+                        );
+                        serde_json::from_value(serde_json::json!({
+                            "slug": slug,
+                            "title": title,
+                            "description": desc,
+                            "author": author,
+                            "downloads": dl,
+                            "project_type": "mod",
+                            "icon_url": icon_url,
+                            "categories": cats,
+                            "versions": ["1.21.1"]
+                        }))
+                        .unwrap()
+                    })
+                    .collect();
+            } else {
+                state.search_total = 4;
+                state.search_results = ["Sodium", "Fabric API", "Iris Shaders", "A mod with a long title for the narrow layout"]
+                    .into_iter().enumerate().map(|(index, name)| serde_json::from_value(serde_json::json!({
+                        "slug": format!("review-{index}"), "title": name,
+                        "description": "A Minecraft mod that improves performance and adds useful features to your world.",
+                        "author": "Example author", "downloads": 12345678, "project_type": "mod",
+                        "categories": ["fabric", "optimization"], "versions": ["1.21.1"]
+                    })).unwrap()).collect();
+            }
         }
         if label == "discover-project-small" {
             state.detail_slug = Some("review-0".into());
@@ -903,25 +1025,30 @@ fn review_home_worlds_crash_and_discord_layouts() {
             state.detail_versions = ["1.21.1", "1.20.1"].into_iter().map(|game| serde_json::from_value(serde_json::json!({"id": game, "project_id": "review-0", "name": game, "version_number": game, "files": [], "dependencies": [], "game_versions": [game], "loaders": ["fabric"]})).unwrap()).collect();
         }
         if page == Page::Library {
-            state.library_entries = [
-                "Sodium",
-                "Fabric API",
-                "Iris Shaders",
-                "Example long mod name with additional details",
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(index, name)| {
-                serde_json::from_value(serde_json::json!({
-                    "file_name": format!("example-{index}-1.21.1.jar"), "kind": "mod",
-                    "project_slug": format!("review-{index}"), "project_title": name,
-                    "version_number": "0.16.14+1.21.1", "size": 1250000,
-                    "enabled": index != 2, "installed_at": "2026-10-06T10:00:00Z",
-                    "loader": "fabric", "game_version": "1.21.1"
-                }))
-                .unwrap()
-            })
-            .collect();
+            let names = if label == "library-aether" {
+                ["Sodium", "Fabric API", "Iris Shaders", "Lithium"]
+            } else {
+                [
+                    "Sodium",
+                    "Fabric API",
+                    "Iris Shaders",
+                    "Example long mod name with additional details",
+                ]
+            };
+            state.library_entries = names
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    serde_json::from_value(serde_json::json!({
+                        "file_name": format!("example-{index}-1.21.1.jar"), "kind": "mod",
+                        "project_slug": format!("review-{index}"), "project_title": name,
+                        "version_number": "0.16.14+1.21.1", "size": 1250000,
+                        "enabled": index != 2, "installed_at": "2026-10-06T10:00:00Z",
+                        "loader": "fabric", "game_version": "1.21.1"
+                    }))
+                    .unwrap()
+                })
+                .collect();
         }
 
         if label.contains("updates-small") {

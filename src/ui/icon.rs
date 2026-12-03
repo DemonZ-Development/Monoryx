@@ -163,12 +163,11 @@ pub fn sync_theme_icon(
     let window_icon = render_window_icon(theme, custom_accent);
     ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(window_icon))));
 
-    if data_root.as_os_str().is_empty() {
-        return;
-    }
-
     #[cfg(target_os = "windows")]
     {
+        if data_root.as_os_str().is_empty() {
+            return;
+        }
         let root = data_root.to_path_buf();
         std::thread::Builder::new()
             .name("monoryx-icon-sync".to_string())
@@ -176,6 +175,10 @@ pub fn sync_theme_icon(
                 let _ = write_and_apply_windows_shortcut_icon(theme, custom_accent, &root);
             })
             .ok();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = data_root;
     }
 }
 

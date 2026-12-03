@@ -375,6 +375,12 @@ impl AppState {
         Self::build(cc, paths, false)
     }
 
+    #[cfg(test)]
+    pub(crate) fn mark_ready_for_preview(&mut self, id: String) {
+        self.readiness_cache
+            .insert(id, crate::instance::Readiness::Ready);
+    }
+
     fn build(_cc: &eframe::CreationContext<'_>, paths: MonoryxPaths, bootstrap: bool) -> Self {
         let _ = paths.ensure_all();
         prune_disk_caches(&paths, bootstrap);

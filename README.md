@@ -34,13 +34,17 @@ MONORYX is a desktop launcher for Minecraft: Java Edition written in Rust, `egui
 
 <div align="center">
 
-| Discovery (Modrinth & CurseForge) | Mod Library & Dependencies |
+| Discovery (Modrinth & CurseForge) | Mod Library & Performance Pack |
 |:---:|:---:|
-| ![Discover](assets/screenshots/discover-wide.png) | ![Library](assets/screenshots/library-wide.png) |
+| ![Discover](assets/screenshots/discover-aether.png) | ![Library](assets/screenshots/library-aether.png) |
 
-| Worlds & Compressed Backups | Classic Monochrome Theme |
+| Worlds, Backups & Quick Play | Dedicated Servers & Live Pings |
 |:---:|:---:|
-| ![Worlds](assets/screenshots/worlds-wide.png) | ![Home Classic](assets/screenshots/home-wide.png) |
+| ![Worlds](assets/screenshots/worlds-aether.png) | ![Servers](assets/screenshots/servers-aether.png) |
+
+| Paper Light Theme | Emerald Theme & Icon Rail |
+|:---:|:---:|
+| ![Paper Light](assets/screenshots/home-paper-light.png) | ![Icon Rail](assets/screenshots/rail-home-emerald.png) |
 
 </div>
 

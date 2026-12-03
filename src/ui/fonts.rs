@@ -219,7 +219,7 @@ fn collect_system_font_paths() -> Vec<PathBuf> {
         dirs.push(PathBuf::from("/usr/local/share/fonts"));
         if let Ok(home) = std::env::var("HOME") {
             dirs.push(
-                PathBuf::from(home)
+                PathBuf::from(&home)
                     .join(".local")
                     .join("share")
                     .join("fonts"),
@@ -475,17 +475,21 @@ fn mmap_fallback_font(path: &Path) -> Option<Arc<egui::FontData>> {
 fn base_fallback_fonts() -> &'static [(String, Arc<egui::FontData>)] {
     static BASE: OnceLock<Vec<(String, Arc<egui::FontData>)>> = OnceLock::new();
     BASE.get_or_init(|| {
-        let mut loaded = Vec::new();
         #[cfg(target_os = "windows")]
         {
+            let mut loaded = Vec::new();
             let path = Path::new(r"C:\Windows\Fonts\segoeui.ttf");
             if path.exists() {
                 if let Some(font) = mmap_fallback_font(path) {
                     loaded.push(("system_fallback_base".to_string(), font));
                 }
             }
+            loaded
         }
-        loaded
+        #[cfg(not(target_os = "windows"))]
+        {
+            Vec::new()
+        }
     })
 }
 
