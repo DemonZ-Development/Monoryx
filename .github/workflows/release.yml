@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
       - name: Validate release version and tag
         id: version
         env:
@@ -60,6 +61,7 @@ jobs:
           tag = f"v{version}"
           if os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF_NAME"] != tag:
               raise SystemExit("Release tag must match Cargo.toml")
+          subprocess.run(["git", "fetch", "--force", "origin", f"refs/tags/{tag}:refs/tags/{tag}"], check=False)
           try:
               tag_commit = subprocess.check_output(["git", "rev-parse", f"refs/tags/{tag}^{{commit}}"], text=True).strip()
               head_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -90,6 +92,7 @@ jobs:
           run_windows = str(target_mode in {"all", "windows"}).lower()
           run_linux = str(target_mode in {"all", "linux"}).lower()
           run_macos = str(target_mode in {"all", "macos"}).lower()
+          print(f"Resolved release target_mode={target_mode} windows={run_windows} linux={run_linux} macos={run_macos}")
           test_os = [
               os_name
               for os_name, enabled in (
