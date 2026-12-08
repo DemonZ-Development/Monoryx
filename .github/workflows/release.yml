@@ -9,6 +9,16 @@ on:
         description: Existing release version (defaults to Cargo.toml)
         required: false
         type: string
+      platforms:
+        description: Target platforms to build and publish
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - linux
+          - windows
+          - macos
 
 permissions:
   contents: write
@@ -20,6 +30,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      run_windows: ${{ steps.version.outputs.run_windows }}
+      run_linux: ${{ steps.version.outputs.run_linux }}
+      run_macos: ${{ steps.version.outputs.run_macos }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +41,7 @@ jobs:
         id: version
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_PLATFORMS: ${{ inputs.platforms }}
         run: |
           python3 - <<'PY'
           import os
@@ -52,12 +66,43 @@ jobs:
               raise SystemExit("Create the release tag before running this workflow")
           if tag_commit != head_commit:
               raise SystemExit("Run this workflow from the release tag's commit")
+
+          requested_platforms = os.environ.get("REQUESTED_PLATFORMS", "").strip().lower()
+          tag_message = subprocess.check_output(
+              ["git", "for-each-ref", "--format=%(contents)", f"refs/tags/{tag}"],
+              text=True,
+          ).lower()
+
+          if requested_platforms in {"linux", "windows", "macos"}:
+              target_mode = requested_platforms
+          elif requested_platforms == "all":
+              target_mode = "all"
+          elif "linux-only" in tag_message or "platforms: linux" in tag_message:
+              target_mode = "linux"
+          elif "windows-only" in tag_message or "platforms: windows" in tag_message:
+              target_mode = "windows"
+          elif "macos-only" in tag_message or "platforms: macos" in tag_message:
+              target_mode = "macos"
+          else:
+              target_mode = "all"
+
+          run_windows = str(target_mode in {"all", "windows"}).lower()
+          run_linux = str(target_mode in {"all", "linux"}).lower()
+          run_macos = str(target_mode in {"all", "macos"}).lower()
+
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"version={version}\ntag={tag}\n")
+              output.write(
+                  f"version={version}\n"
+                  f"tag={tag}\n"
+                  f"run_windows={run_windows}\n"
+                  f"run_linux={run_linux}\n"
+                  f"run_macos={run_macos}\n"
+              )
           PY
 
   test:
     name: Format, Lint and Test
+    needs: [resolve-version]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -84,6 +129,7 @@ jobs:
 
   build-windows:
     needs: [test, resolve-version]
+    if: needs.resolve-version.outputs.run_windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     env:
@@ -113,7 +159,6 @@ jobs:
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             Set-Content -Path "$($_.FullName).sha256" -Value "$hash  $($_.Name)"
           }
-          Get-FileHash dist\* -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } | Set-Content dist\SHA256SUMS.txt
       - name: Upload Windows Assets
         uses: actions/upload-artifact@v4
         with:
@@ -122,7 +167,8 @@ jobs:
 
   build-linux:
     needs: [test, resolve-version]
-    runs-on: ubuntu-latest
+    if: needs.resolve-version.outputs.run_linux == 'true'
+    runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
       MONORYX_VERSION: ${{ needs.resolve-version.outputs.version }}
@@ -135,20 +181,39 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 libasound2-dev libudev-dev libdbus-1-dev pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libwayland-dev libxkbcommon-dev
       - name: Build release binary
         run: cargo build --release
+      - name: Verify glibc compatibility
+        run: |
+          max_glibc=$(readelf --dyn-syms -W target/release/monoryx \
+            | awk '/GLIBC_/ && $0 !~ /WEAK/ { print }' \
+            | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
+            | sed 's/^GLIBC_//' \
+            | sort -V \
+            | tail -n 1)
+          if [ -z "$max_glibc" ]; then
+            echo "::error::Could not determine the binary's glibc symbol baseline."
+            exit 1
+          fi
+          echo "Maximum hard glibc requirement: $max_glibc"
+          if [ "$(printf '%s\n2.35\n' "$max_glibc" | sort -V | tail -n 1)" != "2.35" ]; then
+            echo "::error::Binary requires glibc $max_glibc; the supported baseline is 2.35 (Ubuntu 22.04)."
+            exit 1
+          fi
       - name: Package Linux assets
         run: |
           VERSION="$MONORYX_VERSION"
           mkdir -p dist/package
           cp target/release/monoryx dist/package/
           chmod +x dist/package/monoryx
-          cp installer/install.sh dist/package/
+          sed -E "s|^DEFAULT_VERSION=\"[^\"]*\"|DEFAULT_VERSION=\"${VERSION}\"|" installer/install.sh > dist/package/install.sh
           chmod +x dist/package/install.sh
           cp installer/uninstall.sh dist/package/
           chmod +x dist/package/uninstall.sh
           cp -r assets dist/package/ 2>/dev/null || true
           cp README.md LICENSE CHANGELOG.md dist/package/ 2>/dev/null || true
           tar -czf "dist/monoryx-v${VERSION}-linux-x64.tar.gz" -C dist/package .
-          cp installer/install.sh "dist/monoryx-installer-linux.sh"
+          cp dist/package/install.sh "dist/monoryx-installer-linux.sh"
+          chmod +x "dist/monoryx-installer-linux.sh"
+          sha256sum "dist/monoryx-v${VERSION}-linux-x64.tar.gz" | awk -v name="monoryx-v${VERSION}-linux-x64.tar.gz" '{print $1 "  " name}' > "dist/monoryx-v${VERSION}-linux-x64.tar.gz.sha256"
           rm -rf dist/package
       - name: Upload Linux Assets
         uses: actions/upload-artifact@v4
@@ -156,10 +221,12 @@ jobs:
           name: linux-assets
           path: |
             dist/*.tar.gz
+            dist/*.sha256
             dist/*.sh
 
   build-macos:
     needs: [test, resolve-version]
+    if: needs.resolve-version.outputs.run_macos == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -202,6 +269,7 @@ jobs:
 
   publish-release:
     needs: [test, resolve-version, build-windows, build-linux, build-macos]
+    if: ${{ always() && needs.test.result == 'success' && needs.resolve-version.result == 'success' && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-macos.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -211,6 +279,11 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name '*.sha256' ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
       - name: Upload to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

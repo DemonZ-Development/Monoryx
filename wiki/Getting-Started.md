@@ -23,15 +23,14 @@ This guide walks through installing MONORYX, completing first-run setup, and lau
 2. Open the disk image and drag `MONORYX.app` into your `Applications` folder.
 3. If macOS Gatekeeper warns about an unsigned binary on first launch, right-click `MONORYX.app` and select **Open**.
 
-### Linux
+### Linux (v1.7.1)
 
-1. Download `monoryx-v1.7.0-linux-x64.tar.gz`.
-2. Extract the archive:
+1. Run the standalone installer directly (`glibc 2.35+` required):
    ```bash
-   tar -xzf monoryx-v1.7.0-linux-x64.tar.gz -C ~/.local/bin/
-   chmod +x ~/.local/bin/monoryx
+   curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.1/monoryx-installer-linux.sh | bash
    ```
-3. Run `monoryx` from your terminal or desktop shortcut.
+2. Or download `monoryx-installer-linux.sh` and run `chmod +x monoryx-installer-linux.sh && ./monoryx-installer-linux.sh`.
+3. For manual offline installation, download `monoryx-v1.7.1-linux-x64.tar.gz`, extract it, and run `./install.sh` or `./monoryx`.
 
 ## First-Run Onboarding & Guided Quest Tour
 

@@ -12,7 +12,7 @@ MONORYX is a lightweight native Minecraft Java Edition launcher built with Rust 
    - [Method A: Windows Installation Wizard (Recommended)](#method-a-windows-installation-wizard-recommended)
    - [Method B: Portable Zip (Windows)](#method-b-portable-zip-windows)
    - [Method C: macOS Disk Image (.dmg) & Universal Binaries](#method-c-macos-disk-image-dmg--universal-binaries)
-   - [Method D: Linux (Installer Script & Tarball)](#method-d-linux-installer-script--tarball)
+   - [Method D: Linux (Standalone Installer & Tarball)](#method-d-linux-standalone-installer--tarball)
    - [Method E: Building from Source](#method-e-building-from-source)
 2. [First Launch & Onboarding](#first-launch--onboarding)
 3. [Tutorials](#tutorials)
@@ -108,28 +108,52 @@ MONORYX provides universal binaries supporting both Apple Silicon (M1/M2/M3/M4) 
 
 ---
 
-### Method D: Linux (Installer Script & Tarball)
+### Method D: Linux (Standalone Installer & Tarball)
 
-#### Using the Shell Installer Script
-1. Download `monoryx-installer-linux.sh`.
-2. Make the script executable and run it:
-   ```bash
-   chmod +x monoryx-installer-linux.sh
-   ./monoryx-installer-linux.sh
-   ```
-   The installer extracts the binary to `~/.local/bin/monoryx`, registers a desktop launcher entry at `~/.local/share/applications/monoryx.desktop`, and installs the application icon.
+MONORYX requires **glibc 2.35 or newer** on Linux (Ubuntu 22.04+, Debian 12+, Fedora, Arch, or equivalent). Linux builds ship on **v1.7.1**, while Windows and macOS remain on **v1.7.0**.
 
-#### Using the Tarball Directly
-1. Download `monoryx-v1.7.0-linux-x64.tar.gz`.
-2. Extract the archive:
+#### Option 1: One-Line Terminal Install (Recommended)
+```bash
+curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.1/monoryx-installer-linux.sh | bash
+```
+
+#### Option 2: Standalone `.sh` Download
+If you downloaded `monoryx-installer-linux.sh` from [demonz.org/projects/monoryx](https://demonz.org/projects/monoryx) or GitHub Releases, only that single `.sh` file is needed:
+```bash
+chmod +x monoryx-installer-linux.sh
+./monoryx-installer-linux.sh
+```
+The installer automatically:
+- Checks architecture (`x86_64`) and `glibc >= 2.35`.
+- Downloads `monoryx-v1.7.1-linux-x64.tar.gz` and verifies its SHA-256 checksum against `SHA256SUMS.txt`.
+- Checks required runtime libraries and offers to install missing packages via `apt`, `dnf`, `pacman`, or `zypper`.
+- Installs the binary to `~/.local/bin/monoryx`, adds `~/.local/bin` to your shell `PATH`, installs icons, registers the `monoryx://` URL handler, adds an applications menu entry at `~/.local/share/applications/monoryx.desktop`, and creates a `~/Desktop` shortcut when a desktop folder exists.
+
+Useful flags:
+- `--system`: Install system-wide to `/usr/local`.
+- `--no-desktop`: Skip creating the `~/Desktop` shortcut.
+- `--install-deps`: Install missing runtime packages automatically.
+- `--uninstall`: Remove MONORYX cleanly.
+
+#### Option 3: Offline Tarball Install
+1. Download `monoryx-v1.7.1-linux-x64.tar.gz`.
+2. Extract the archive into its own folder:
    ```bash
-   tar -xzf monoryx-v1.7.0-linux-x64.tar.gz -C ~/.local/bin/
-   chmod +x ~/.local/bin/monoryx
+   mkdir -p ~/monoryx-linux
+   tar -xzf monoryx-v1.7.1-linux-x64.tar.gz -C ~/monoryx-linux
+   cd ~/monoryx-linux
    ```
-3. Required system libraries (installed via your package manager):
-   - **Debian / Ubuntu**: `sudo apt install libasound2 libudev1 libdbus-1-3 libx11-6 libxcursor1 libxi6 libxrandr2 libwayland-client0 libxkbcommon0`
-   - **Fedora**: `sudo dnf install alsa-lib systemd-libs dbus-libs libX11 libXcursor libXi libXrandr wayland-client libxkbcommon`
-   - **Arch Linux**: `sudo pacman -S alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr wayland libxkbcommon`
+3. Run the bundled installer (uses the local binary with no network download) or launch directly:
+   ```bash
+   chmod +x install.sh
+   ./install.sh
+   ```
+   Or run `./monoryx` directly without installing.
+
+#### Required System Libraries
+- **Debian / Ubuntu**: `sudo apt install libasound2 libudev1 libdbus-1-3 libx11-6 libxcursor1 libxi6 libxrandr2 libwayland-client0 libxkbcommon0 libgl1`
+- **Fedora**: `sudo dnf install alsa-lib systemd-libs dbus-libs libX11 libXcursor libXi libXrandr wayland-client libxkbcommon mesa-libGL`
+- **Arch Linux**: `sudo pacman -S alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr wayland libxkbcommon libglvnd`
 
 ---
 

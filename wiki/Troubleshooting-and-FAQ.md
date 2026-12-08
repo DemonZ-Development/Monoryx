@@ -50,3 +50,8 @@ Click the version pill (`v1.7.0`) in the Sidebar, click the sparkle (`✨`) butt
 
 ### Windows SmartScreen or macOS Gatekeeper Warning
 MONORYX is an open-source project distributed without an expensive commercial EV signing certificate. On Windows, click **More info -> Run anyway** after verifying the SHA-256 checksum from the release page. On macOS, right-click `MONORYX.app` and click **Open**.
+
+### MONORYX Does Not Open on Linux or No Desktop Shortcut Appeared
+- **Use v1.7.1+:** Earlier `v1.7.0` Linux builds required `GLIBC_2.43`, which caused silent loader aborts on Ubuntu 22.04/24.04 and Debian 12/13. Update to **v1.7.1** using `monoryx-installer-linux.sh`.
+- **Check runtime dependencies & logs:** Run `~/.local/bin/monoryx` from a terminal to view any loader or graphics errors, or run `ldd ~/.local/bin/monoryx` to verify `libdbus-1.so.3` and OpenGL/X11 libraries are present.
+- **Desktop & PATH:** Re-running `./monoryx-installer-linux.sh` automatically configures `~/.local/bin` in `~/.profile`, creates a `~/Desktop/monoryx.desktop` shortcut when `~/Desktop` exists, and refreshes the applications menu database.

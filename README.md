@@ -8,7 +8,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/Release-v1.7.0-success.svg)](https://demonz.org/projects/monoryx)
+[![Version](https://img.shields.io/badge/Release-v1.7.1-success.svg)](https://demonz.org/projects/monoryx)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-informational.svg)](https://demonz.org/projects/monoryx)
 
 [**Download MONORYX**](https://demonz.org/projects/monoryx) • [**Installation Guide**](INSTALLATION.md) • [**Changelog**](CHANGELOG.md) • [**Marketplace Overview**](MARKETPLACE.md) • [**Issue Tracker**](https://github.com/DemonZ-Development/Monoryx/issues)
@@ -93,11 +93,22 @@ MONORYX is a desktop launcher for Minecraft: Java Edition written in Rust, `egui
 2. Open the `.dmg` and drag `MONORYX.app` to your Applications folder.
 3. Launch MONORYX from Applications or Spotlight.
 
-### Linux
+### Linux (v1.7.1)
 
-1. Download `monoryx-v1.7.0-linux-x64.tar.gz`.
-2. Extract the archive: `tar -xzf monoryx-v1.7.0-linux-x64.tar.gz`.
-3. Run the executable: `./monoryx`.
+Run the standalone installer directly in one command (requires glibc 2.35+):
+
+```bash
+curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.1/monoryx-installer-linux.sh | bash
+```
+
+Or download `monoryx-installer-linux.sh` from the [official website](https://demonz.org/projects/monoryx) and run it:
+
+```bash
+chmod +x monoryx-installer-linux.sh
+./monoryx-installer-linux.sh
+```
+
+The installer downloads the verified `monoryx-v1.7.1-linux-x64.tar.gz` archive, checks runtime libraries, adds `~/.local/bin` to your `PATH`, and sets up the applications menu and desktop shortcut. You can also extract `monoryx-v1.7.1-linux-x64.tar.gz` manually and run `./install.sh` or `./monoryx`.
 
 For step-by-step setup guides and platform notes, refer to [INSTALLATION.md](INSTALLATION.md).
 

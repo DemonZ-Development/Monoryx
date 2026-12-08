@@ -6,7 +6,7 @@
 
 ### Minecraft, without the clutter. Native Rust performance, sandboxed instances, and dual-source mod discovery.
 
-[![Release](https://img.shields.io/badge/Release-v1.7.0-success.svg)](https://demonz.org/projects/monoryx)
+[![Release](https://img.shields.io/badge/Release-v1.7.1-success.svg)](https://demonz.org/projects/monoryx)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-informational.svg)](https://demonz.org/projects/monoryx)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Source](https://img.shields.io/badge/GitHub-DemonZ--Development%2FMonoryx-black.svg)](https://github.com/DemonZ-Development/Monoryx)
@@ -92,7 +92,7 @@ Browse in-game screenshots from your selected instance in a full-size viewer wit
 | **Launch Optimization** | AppCDS class data sharing, Aikar GC flags, discrete GPU preference |
 | **Authentication** | Microsoft OAuth 2.0 Device Code flow, Offline profile generator |
 | **Credential Security** | Windows Credential Manager, macOS Keychain, Linux Secret Service |
-| **Supported Platforms** | Windows 10/11 (x64), macOS 11+ (Universal), Linux (glibc 2.31+) |
+| **Supported Platforms** | Windows 10/11 (x64), macOS 11+ (Universal), Linux (glibc 2.35+) |
 | **License** | Apache License 2.0 |
 
 ---
@@ -127,10 +127,17 @@ Browse in-game screenshots from your selected instance in a full-size viewer wit
 2. Open the disk image and drag `MONORYX.app` to your Applications folder.
 3. Launch the app from Applications or Spotlight.
 
-### Linux
-1. Download `monoryx-v1.7.0-linux-x64.tar.gz`.
-2. Extract the archive: `tar -xzf monoryx-v1.7.0-linux-x64.tar.gz`.
-3. Run `./monoryx` from terminal or desktop shortcut.
+### Linux (v1.7.1)
+1. Download `monoryx-installer-linux.sh` from [demonz.org/projects/monoryx](https://demonz.org/projects/monoryx) and run:
+   ```bash
+   chmod +x monoryx-installer-linux.sh
+   ./monoryx-installer-linux.sh
+   ```
+2. Or install in one line via terminal:
+   ```bash
+   curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.1/monoryx-installer-linux.sh | bash
+   ```
+3. Alternatively, extract `monoryx-v1.7.1-linux-x64.tar.gz` (`tar -xzf monoryx-v1.7.1-linux-x64.tar.gz`) and run `./install.sh` or `./monoryx`.
 
 ---
 

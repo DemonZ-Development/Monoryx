@@ -1,3 +1,18 @@
+# MONORYX 1.7.1
+
+Linux-only compatibility and installer release. Windows and macOS remain on v1.7.0.
+
+> See [INSTALLATION.md](INSTALLATION.md) for Linux setup instructions and [v1.7.0](https://github.com/DemonZ-Development/Monoryx/releases/tag/v1.7.0) for Windows and macOS downloads.
+
+## Linux Compatibility & Standalone Installer
+
+- **Broad Distro Compatibility (glibc 2.35+):** Built the Linux release binary on Ubuntu 22.04 instead of newer rolling runners, removing the `GLIBC_2.43` symbol dependency so MONORYX launches on Ubuntu 22.04+, Ubuntu 24.04, Debian 12+, Fedora, and Arch Linux.
+- **CI Baseline Guard:** Added a release workflow verification step that inspects `monoryx` ELF dynamic symbols and blocks any build requiring glibc symbols newer than `2.35`.
+- **Self-Contained `.sh` Installer:** Rebuilt `monoryx-installer-linux.sh` to work directly on its own (`./monoryx-installer-linux.sh`) or as a one-line command (`curl -fsSL ... | bash`). When run outside an extracted tarball, the script downloads `monoryx-v1.7.1-linux-x64.tar.gz` with a progress bar and verifies its SHA-256 hash against `SHA256SUMS.txt`.
+- **Smooth Desktop & Dependency Setup:** The Linux installer now checks `glibc` and required runtime shared libraries (offering to install missing packages via `apt`, `dnf`, `pacman`, or `zypper`), stops older hidden launcher instances cleanly on upgrade, installs icons and the `monoryx://` URL handler, registers a desktop shortcut when `~/Desktop` exists (`--no-desktop` to skip), and configures `~/.local/bin` in your shell `PATH`.
+
+---
+
 # MONORYX 1.7.0
 
 Aether flagship default theme, dark and light themes with custom accents, dynamic system and custom font loading, optional Studio UI and Icon Rail navigation, on-screen What's New changelog reader, Custom Software import, 1-click instance folder access, and workflow upgrades across Home, Library, Worlds, and Logs.
