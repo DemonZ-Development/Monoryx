@@ -8,7 +8,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/Release-v1.7.1-success.svg)](https://demonz.org/projects/monoryx)
+[![Version](https://img.shields.io/badge/Release-v1.7.2-success.svg)](https://demonz.org/projects/monoryx)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-informational.svg)](https://demonz.org/projects/monoryx)
 
 [**Download MONORYX**](https://demonz.org/projects/monoryx) • [**Installation Guide**](INSTALLATION.md) • [**Changelog**](CHANGELOG.md) • [**Marketplace Overview**](MARKETPLACE.md) • [**Issue Tracker**](https://github.com/DemonZ-Development/Monoryx/issues)
@@ -93,22 +93,24 @@ MONORYX is a desktop launcher for Minecraft: Java Edition written in Rust, `egui
 2. Open the `.dmg` and drag `MONORYX.app` to your Applications folder.
 3. Launch MONORYX from Applications or Spotlight.
 
-### Linux (v1.7.1)
+### Linux (v1.7.2)
 
-Run the standalone installer directly in one command (requires glibc 2.35+):
+Requires `glibc 2.35+` (Ubuntu 22.04+, Debian 12+, Fedora, Arch, openSUSE). Download from the [official website](https://demonz.org/projects/monoryx) or GitHub Releases:
 
-```bash
-curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.1/monoryx-installer-linux.sh | bash
-```
+- **Debian / Ubuntu / Mint (`monoryx-v1.7.2-linux-x64.deb`):** Double-click to install via Software/GDebi, or run:
+  ```bash
+  sudo apt install ./monoryx-v1.7.2-linux-x64.deb
+  ```
+- **Fedora / openSUSE (`monoryx-v1.7.2-linux-x64.rpm`):** Double-click to install, or run:
+  ```bash
+  sudo dnf install ./monoryx-v1.7.2-linux-x64.rpm
+  ```
+- **All Linux distros (`monoryx-installer-linux.sh`, one-line command):**
+  ```bash
+  curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.2/monoryx-installer-linux.sh | bash
+  ```
 
-Or download `monoryx-installer-linux.sh` from the [official website](https://demonz.org/projects/monoryx) and run it:
-
-```bash
-chmod +x monoryx-installer-linux.sh
-./monoryx-installer-linux.sh
-```
-
-The installer downloads the verified `monoryx-v1.7.1-linux-x64.tar.gz` archive, checks runtime libraries, adds `~/.local/bin` to your `PATH`, and sets up the applications menu and desktop shortcut. You can also extract `monoryx-v1.7.1-linux-x64.tar.gz` manually and run `./install.sh` or `./monoryx`.
+The `.sh` installer downloads and verifies `monoryx-v1.7.2-linux-x64.tar.gz`, checks runtime libraries including `libxkbcommon-x11-0`, adds `~/.local/bin` to your `PATH`, and sets up the applications menu and desktop shortcut. You can also extract `monoryx-v1.7.2-linux-x64.tar.gz` manually and run `./install.sh` or `./monoryx`.
 
 For step-by-step setup guides and platform notes, refer to [INSTALLATION.md](INSTALLATION.md).
 

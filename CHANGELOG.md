@@ -1,3 +1,18 @@
+# MONORYX 1.7.2
+
+Linux-only packaging and X11 dependency fix release. Windows and macOS remain on v1.7.0.
+
+> See [INSTALLATION.md](INSTALLATION.md) for Linux package installation (`.deb`, `.rpm`, and `.sh`) and [v1.7.0](https://github.com/DemonZ-Development/Monoryx/releases/tag/v1.7.0) for Windows and macOS downloads.
+
+## Linux X11 Dependency Fix & Native Packages
+
+- **Native `.deb` and `.rpm` Packages:** Added `monoryx-v1.7.2-linux-x64.deb` (Debian, Ubuntu, Linux Mint, Pop!_OS) and `monoryx-v1.7.2-linux-x64.rpm` (Fedora, RHEL, openSUSE) so desktop users can install with a graphical click and automatic dependency resolution, alongside the universal `monoryx-installer-linux.sh` and `monoryx-v1.7.2-linux-x64.tar.gz`.
+- **Fixed Missing `libxkbcommon-x11-0` Detection on Debian/Ubuntu:** Updated `monoryx-installer-linux.sh` to probe `/sbin` and `/usr/sbin` when locating `ldconfig` (fixing non-root Debian `PATH` lookups), check all runtime `dlopen` libraries including `libxkbcommon-x11.so.0`, `libX11-xcb.so.1`, `libXcursor.so.1`, `libXi.so.6`, `libXrender.so.1`, `libGL.so.1`, and `libEGL.so.1`, and install `libxkbcommon-x11-0` + `libgl1-mesa-dri` via `apt`, `dnf`, `pacman`, or `zypper` (including `libasound2t64` detection on Debian 13 and Ubuntu 24.04+).
+- **Accurate Launch Verification:** The `.sh` installer now checks whether `monoryx` stays running after launch and prints diagnostic startup output if it exits early instead of reporting false success.
+- **Interactive Pipe Prompts:** `curl ... | bash` runs now read confirmation and `sudo` prompts from `/dev/tty` when invoked in an interactive terminal.
+
+---
+
 # MONORYX 1.7.1
 
 Linux-only compatibility and installer release. Windows and macOS remain on v1.7.0.

@@ -108,26 +108,36 @@ MONORYX provides universal binaries supporting both Apple Silicon (M1/M2/M3/M4) 
 
 ---
 
-### Method D: Linux (Standalone Installer & Tarball)
+### Method D: Linux (`.deb`, `.rpm`, Installer Script & Tarball)
 
-MONORYX requires **glibc 2.35 or newer** on Linux (Ubuntu 22.04+, Debian 12+, Fedora, Arch, or equivalent). Linux builds ship on **v1.7.1**, while Windows and macOS remain on **v1.7.0**.
+MONORYX requires **glibc 2.35 or newer** on Linux (Ubuntu 22.04+, Debian 12+, Fedora, Arch, openSUSE). Linux builds ship on **v1.7.2**, while Windows and macOS remain on **v1.7.0**.
 
-#### Option 1: One-Line Terminal Install (Recommended)
+#### Option 1: Debian / Ubuntu / Linux Mint (`.deb`)
+Double-click `monoryx-v1.7.2-linux-x64.deb` in your file manager or install via `apt` so runtime libraries such as `libxkbcommon-x11-0` install automatically:
 ```bash
-curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.1/monoryx-installer-linux.sh | bash
+sudo apt install ./monoryx-v1.7.2-linux-x64.deb
 ```
 
-#### Option 2: Standalone `.sh` Download
-If you downloaded `monoryx-installer-linux.sh` from [demonz.org/projects/monoryx](https://demonz.org/projects/monoryx) or GitHub Releases, only that single `.sh` file is needed:
+#### Option 2: Fedora / RHEL / openSUSE (`.rpm`)
+Double-click `monoryx-v1.7.2-linux-x64.rpm` or install via `dnf` / `zypper`:
+```bash
+sudo dnf install ./monoryx-v1.7.2-linux-x64.rpm
+```
+
+#### Option 3: Universal One-Line Terminal Install (All Distros)
+```bash
+curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.2/monoryx-installer-linux.sh | bash
+```
+Or download `monoryx-installer-linux.sh` and run:
 ```bash
 chmod +x monoryx-installer-linux.sh
 ./monoryx-installer-linux.sh
 ```
 The installer automatically:
 - Checks architecture (`x86_64`) and `glibc >= 2.35`.
-- Downloads `monoryx-v1.7.1-linux-x64.tar.gz` and verifies its SHA-256 checksum against `SHA256SUMS.txt`.
-- Checks required runtime libraries and offers to install missing packages via `apt`, `dnf`, `pacman`, or `zypper`.
-- Installs the binary to `~/.local/bin/monoryx`, adds `~/.local/bin` to your shell `PATH`, installs icons, registers the `monoryx://` URL handler, adds an applications menu entry at `~/.local/share/applications/monoryx.desktop`, and creates a `~/Desktop` shortcut when a desktop folder exists.
+- Downloads `monoryx-v1.7.2-linux-x64.tar.gz` and verifies its SHA-256 checksum against `SHA256SUMS.txt`.
+- Checks required runtime shared libraries (including `libxkbcommon-x11.so.0`, `libX11-xcb.so.1`, `libGL.so.1`, and `libEGL.so.1`) and offers to install missing packages via `apt`, `dnf`, `pacman`, or `zypper`.
+- Installs the binary to `~/.local/bin/monoryx`, adds `~/.local/bin` to your shell `PATH`, installs icons, registers the `monoryx://` URL handler, adds an applications menu entry at `~/.local/share/applications/monoryx.desktop`, creates a `~/Desktop` shortcut when a desktop folder exists, and verifies launch startup.
 
 Useful flags:
 - `--system`: Install system-wide to `/usr/local`.
@@ -135,12 +145,12 @@ Useful flags:
 - `--install-deps`: Install missing runtime packages automatically.
 - `--uninstall`: Remove MONORYX cleanly.
 
-#### Option 3: Offline Tarball Install
-1. Download `monoryx-v1.7.1-linux-x64.tar.gz`.
+#### Option 4: Offline Tarball Install
+1. Download `monoryx-v1.7.2-linux-x64.tar.gz`.
 2. Extract the archive into its own folder:
    ```bash
    mkdir -p ~/monoryx-linux
-   tar -xzf monoryx-v1.7.1-linux-x64.tar.gz -C ~/monoryx-linux
+   tar -xzf monoryx-v1.7.2-linux-x64.tar.gz -C ~/monoryx-linux
    cd ~/monoryx-linux
    ```
 3. Run the bundled installer (uses the local binary with no network download) or launch directly:
@@ -151,9 +161,10 @@ Useful flags:
    Or run `./monoryx` directly without installing.
 
 #### Required System Libraries
-- **Debian / Ubuntu**: `sudo apt install libasound2 libudev1 libdbus-1-3 libx11-6 libxcursor1 libxi6 libxrandr2 libwayland-client0 libxkbcommon0 libgl1`
-- **Fedora**: `sudo dnf install alsa-lib systemd-libs dbus-libs libX11 libXcursor libXi libXrandr wayland-client libxkbcommon mesa-libGL`
-- **Arch Linux**: `sudo pacman -S alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr wayland libxkbcommon libglvnd`
+- **Debian 13 / Ubuntu 24.04+**: `sudo apt install libasound2t64 libudev1 libdbus-1-3 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxrender1 libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libgl1-mesa-dri`
+- **Debian 12 / Ubuntu 22.04**: `sudo apt install libasound2 libudev1 libdbus-1-3 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxrender1 libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libgl1-mesa-dri`
+- **Fedora**: `sudo dnf install alsa-lib systemd-libs dbus-libs libX11 libX11-xcb libXcursor libXi libXrandr libXrender wayland-client wayland-egl libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL mesa-dri-drivers`
+- **Arch Linux**: `sudo pacman -S alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr libxrender wayland libxkbcommon libxkbcommon-x11 libglvnd mesa`
 
 ---
 

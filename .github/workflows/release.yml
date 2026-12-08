@@ -178,7 +178,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20
-          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 libasound2-dev libudev-dev libdbus-1-dev pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 libasound2-dev libudev-dev libdbus-1-dev pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libwayland-dev libxkbcommon-dev dpkg-dev rpm
       - name: Build release binary
         run: cargo build --release
       - name: Verify glibc compatibility
@@ -213,7 +213,13 @@ jobs:
           tar -czf "dist/monoryx-v${VERSION}-linux-x64.tar.gz" -C dist/package .
           cp dist/package/install.sh "dist/monoryx-installer-linux.sh"
           chmod +x "dist/monoryx-installer-linux.sh"
-          sha256sum "dist/monoryx-v${VERSION}-linux-x64.tar.gz" | awk -v name="monoryx-v${VERSION}-linux-x64.tar.gz" '{print $1 "  " name}' > "dist/monoryx-v${VERSION}-linux-x64.tar.gz.sha256"
+          chmod +x installer/linux/package-linux.sh
+          installer/linux/package-linux.sh "$VERSION" target/release/monoryx . dist
+          dpkg-deb -I "dist/monoryx-v${VERSION}-linux-x64.deb"
+          rpm -qp --requires "dist/monoryx-v${VERSION}-linux-x64.rpm"
+          for artifact in "monoryx-v${VERSION}-linux-x64.tar.gz" "monoryx-v${VERSION}-linux-x64.deb" "monoryx-v${VERSION}-linux-x64.rpm"; do
+            sha256sum "dist/${artifact}" | awk -v name="$artifact" '{print $1 "  " name}' > "dist/${artifact}.sha256"
+          done
           rm -rf dist/package
       - name: Upload Linux Assets
         uses: actions/upload-artifact@v4
@@ -221,6 +227,8 @@ jobs:
           name: linux-assets
           path: |
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
             dist/*.sha256
             dist/*.sh
 

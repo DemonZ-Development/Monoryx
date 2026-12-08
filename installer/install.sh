@@ -12,7 +12,7 @@ set -euo pipefail
 APP_NAME="MONORYX"
 BIN_NAME="monoryx"
 REPO="DemonZ-Development/Monoryx"
-DEFAULT_VERSION="1.7.1"
+DEFAULT_VERSION="1.7.2"
 MIN_GLIBC="2.35"
 UPDATES_API_URL="https://demonz.org/api/projects/monoryx/updates?platform=linux"
 
@@ -85,7 +85,7 @@ fail() {
 }
 
 has_tty() {
-    [ -t 0 ] && [ -t 1 ]
+    [ -t 1 ] && { [ -t 0 ] || [ -r /dev/tty ]; }
 }
 
 prompt_yes_no() {
@@ -104,7 +104,11 @@ prompt_yes_no() {
     fi
     local reply=""
     printf '  %s?%s %s %s ' "$C_ACCENT" "$C_RESET" "$prompt" "$hint"
-    IFS= read -r reply || true
+    if [ -t 0 ]; then
+        IFS= read -r reply || true
+    elif [ -r /dev/tty ]; then
+        IFS= read -r reply </dev/tty || true
+    fi
     case "$reply" in
         [Yy]|[Yy][Ee][Ss]) return 0 ;;
         [Nn]|[Nn][Oo]) return 1 ;;
@@ -619,19 +623,40 @@ detect_pkg_manager() {
     fi
 }
 
+find_ldconfig() {
+    local candidate=""
+    for candidate in "$(command -v ldconfig 2>/dev/null || true)" /sbin/ldconfig /usr/sbin/ldconfig; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+apt_alsa_pkg() {
+    if apt-cache show libasound2t64 >/dev/null 2>&1; then
+        printf 'libasound2t64\n'
+    else
+        printf 'libasound2\n'
+    fi
+}
+
 install_cmd_for_manager() {
     case "$1" in
         apt)
-            printf 'sudo apt-get update && sudo apt-get install -y libasound2 libudev1 libdbus-1-3 libx11-6 libxcursor1 libxi6 libxrandr2 libwayland-client0 libxkbcommon0 libgl1\n'
+            local alsa_pkg=""
+            alsa_pkg="$(apt_alsa_pkg)"
+            printf 'sudo apt-get update && sudo apt-get install -y %s libudev1 libdbus-1-3 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxrender1 libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libgl1-mesa-dri\n' "$alsa_pkg"
             ;;
         dnf)
-            printf 'sudo dnf install -y alsa-lib systemd-libs dbus-libs libX11 libXcursor libXi libXrandr wayland-client libxkbcommon mesa-libGL\n'
+            printf 'sudo dnf install -y alsa-lib systemd-libs dbus-libs libX11 libX11-xcb libXcursor libXi libXrandr libXrender wayland-client wayland-egl libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL mesa-dri-drivers\n'
             ;;
         pacman)
-            printf 'sudo pacman -S --needed alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr wayland libxkbcommon libglvnd\n'
+            printf 'sudo pacman -S --needed alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr libxrender wayland libxkbcommon libxkbcommon-x11 libglvnd mesa\n'
             ;;
         zypper)
-            printf 'sudo zypper install -y libasound2 libudev1 libdbus-1-3 libX11-6 libXcursor1 libXi6 libXrandr2 libwayland-client0 libxkbcommon0 Mesa-libGL1\n'
+            printf 'sudo zypper install -y libasound2 libudev1 libdbus-1-3 libX11-6 libX11-xcb1 libXcursor1 libXi6 libXrandr2 libXrender1 libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1\n'
             ;;
         *)
             printf ''
@@ -644,22 +669,32 @@ run_pkg_install() {
     local sudo_prefix=""
     if [ "$(id -u)" -ne 0 ]; then
         command -v sudo >/dev/null 2>&1 || return 1
-        sudo_prefix="sudo"
+        if [ -t 0 ]; then
+            sudo_prefix="sudo"
+        elif sudo -n true >/dev/null 2>&1; then
+            sudo_prefix="sudo -n"
+        elif [ -t 1 ] && [ -r /dev/tty ]; then
+            sudo -v </dev/tty >/dev/tty 2>&1 || return 1
+            sudo_prefix="sudo -n"
+        else
+            return 1
+        fi
     fi
     case "$mgr" in
         apt)
+            local alsa_pkg=""
+            alsa_pkg="$(apt_alsa_pkg)"
             $sudo_prefix apt-get update -o Acquire::Retries=3
-            $sudo_prefix apt-get install -y libasound2 libudev1 libdbus-1-3 libx11-6 libxcursor1 libxi6 libxrandr2 libwayland-client0 libxkbcommon0 libgl1 || \
-            $sudo_prefix apt-get install -y libasound2t64 libudev1 libdbus-1-3 libx11-6 libxcursor1 libxi6 libxrandr2 libwayland-client0 libxkbcommon0 libgl1
+            $sudo_prefix apt-get install -y "$alsa_pkg" libudev1 libdbus-1-3 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxrender1 libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libgl1-mesa-dri
             ;;
         dnf)
-            $sudo_prefix dnf install -y alsa-lib systemd-libs dbus-libs libX11 libXcursor libXi libXrandr wayland-client libxkbcommon mesa-libGL
+            $sudo_prefix dnf install -y alsa-lib systemd-libs dbus-libs libX11 libX11-xcb libXcursor libXi libXrandr libXrender wayland-client wayland-egl libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL mesa-dri-drivers
             ;;
         pacman)
-            $sudo_prefix pacman -S --noconfirm --needed alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr wayland libxkbcommon libglvnd
+            $sudo_prefix pacman -S --noconfirm --needed alsa-lib systemd-libs dbus libx11 libxcursor libxi libxrandr libxrender wayland libxkbcommon libxkbcommon-x11 libglvnd mesa
             ;;
         zypper)
-            $sudo_prefix zypper install -y libasound2 libudev1 libdbus-1-3 libX11-6 libXcursor1 libXi6 libXrandr2 libwayland-client0 libxkbcommon0 Mesa-libGL1
+            $sudo_prefix zypper install -y libasound2 libudev1 libdbus-1-3 libX11-6 libX11-xcb1 libXcursor1 libXi6 libXrandr2 libXrender1 libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1
             ;;
         *)
             return 1
@@ -681,19 +716,18 @@ check_runtime_deps() {
         fi
     fi
 
+    local ldconfig_bin=""
     local ld_cache=""
-    if command -v ldconfig >/dev/null 2>&1; then
-        ld_cache="$(ldconfig -p 2>/dev/null || true)"
+    ldconfig_bin="$(find_ldconfig || true)"
+    if [ -n "$ldconfig_bin" ]; then
+        ld_cache="$("$ldconfig_bin" -p 2>/dev/null || true)"
     fi
     if [ -n "$ld_cache" ]; then
-        local has_gl=0
-        if printf '%s' "$ld_cache" | grep -qE 'lib(GL|EGL)\.so\.1'; then
-            has_gl=1
+        local required_libs="libdbus-1.so.3 libGL.so.1 libEGL.so.1 libX11.so.6 libX11-xcb.so.1 libXcursor.so.1 libXi.so.6 libXrender.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0"
+        if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+            required_libs="$required_libs libwayland-client.so.0 libwayland-egl.so.1"
         fi
-        if [ "$has_gl" -eq 0 ]; then
-            missing_libs+=("libGL.so.1")
-        fi
-        for so in libdbus-1.so.3 libX11.so.6 libxkbcommon.so.0; do
+        for so in $required_libs; do
             if ! printf '%s' "$ld_cache" | grep -Fq "$so"; then
                 case " ${missing_libs[*]} " in
                     *" $so "*) ;;
@@ -710,7 +744,7 @@ check_runtime_deps() {
         mgr="$(detect_pkg_manager)"
         install_cmd="$(install_cmd_for_manager "$mgr")"
         if [ -n "$install_cmd" ]; then
-            if [ "$INSTALL_DEPS" = "yes" ] || { [ "$INSTALL_DEPS" = "ask" ] && has_tty && prompt_yes_no "Install missing runtime libraries via $mgr now?" "y"; }; then
+            if [ "$INSTALL_DEPS" = "yes" ] || { [ "$INSTALL_DEPS" = "ask" ] && [ "$ASSUME_YES" -eq 1 ] && { [ "$(id -u)" -eq 0 ] || has_tty || sudo -n true >/dev/null 2>&1; }; } || { [ "$INSTALL_DEPS" = "ask" ] && has_tty && [ "$ASSUME_YES" -eq 0 ] && prompt_yes_no "Install missing runtime libraries via $mgr now?" "y"; }; then
                 if run_pkg_install "$mgr"; then
                     ok "Runtime libraries installed"
                 else
@@ -718,7 +752,7 @@ check_runtime_deps() {
                     printf '    %s\n' "$install_cmd"
                 fi
             else
-                info "Install required runtime libraries with:"
+                info "Install required runtime libraries before launching:"
                 printf '    %s\n' "$install_cmd"
             fi
         fi
@@ -790,8 +824,30 @@ maybe_launch() {
     fi
     if [ "$AUTO_LAUNCH" = "yes" ] || { has_tty && [ "$ASSUME_YES" -eq 0 ] && prompt_yes_no "Launch MONORYX now?" "n"; }; then
         info "Starting MONORYX..."
-        nohup "$BIN_DIR/$BIN_NAME" >/dev/null 2>&1 &
-        ok "MONORYX launched"
+        local launch_log=""
+        launch_log="$(mktemp "${TMPDIR:-/tmp}/monoryx-launch.XXXXXX")"
+        nohup "$BIN_DIR/$BIN_NAME" </dev/null >"$launch_log" 2>&1 &
+        local launch_pid=$!
+        sleep 2
+        if kill -0 "$launch_pid" 2>/dev/null; then
+            rm -f "$launch_log"
+            ok "MONORYX launched (PID $launch_pid)"
+        else
+            warn "MONORYX exited immediately after launch."
+            if [ -s "$launch_log" ]; then
+                sed 's/^/    /' "$launch_log"
+            fi
+            rm -f "$launch_log"
+            local mgr=""
+            local install_cmd=""
+            mgr="$(detect_pkg_manager)"
+            install_cmd="$(install_cmd_for_manager "$mgr")"
+            if [ -n "$install_cmd" ]; then
+                info "Ensure runtime libraries are installed:"
+                printf '    %s\n' "$install_cmd"
+            fi
+            return 1
+        fi
     fi
 }
 
