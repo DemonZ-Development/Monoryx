@@ -195,7 +195,7 @@ fi
 /usr/share/doc/monoryx/*
 EOF
 
-    rpmbuild -bb --define "_topdir $rpm_top" --target x86_64 "$rpm_top/SPECS/monoryx.spec" >/dev/null
+    rpmbuild -bb --define "_topdir $rpm_top" --target x86_64 "$rpm_top/SPECS/monoryx.spec"
     local built_rpm=""
     built_rpm="$(find "$rpm_top/RPMS" -type f -name '*.rpm' | head -n 1)"
     [ -n "$built_rpm" ] || { printf 'rpmbuild produced no .rpm output\n' >&2; exit 1; }

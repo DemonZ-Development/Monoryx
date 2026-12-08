@@ -33,6 +33,7 @@ jobs:
       run_windows: ${{ steps.version.outputs.run_windows }}
       run_linux: ${{ steps.version.outputs.run_linux }}
       run_macos: ${{ steps.version.outputs.run_macos }}
+      test_os: ${{ steps.version.outputs.test_os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -89,6 +90,16 @@ jobs:
           run_windows = str(target_mode in {"all", "windows"}).lower()
           run_linux = str(target_mode in {"all", "linux"}).lower()
           run_macos = str(target_mode in {"all", "macos"}).lower()
+          test_os = [
+              os_name
+              for os_name, enabled in (
+                  ("windows-latest", run_windows == "true"),
+                  ("ubuntu-latest", run_linux == "true"),
+                  ("macos-latest", run_macos == "true"),
+              )
+              if enabled
+          ]
+          import json
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(
@@ -97,6 +108,7 @@ jobs:
                   f"run_windows={run_windows}\n"
                   f"run_linux={run_linux}\n"
                   f"run_macos={run_macos}\n"
+                  f"test_os={json.dumps(test_os)}\n"
               )
           PY
 
@@ -108,7 +120,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: ${{ fromJson(needs.resolve-version.outputs.test_os) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
