@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.7.0"
+  #define AppVersion "1.8.0"
 #endif
 #define AppName "MONORYX"
 #define AppPublisher "DemonZDevelopment"

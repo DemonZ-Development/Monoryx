@@ -12,7 +12,7 @@ set -euo pipefail
 APP_NAME="MONORYX"
 BIN_NAME="monoryx"
 REPO="DemonZ-Development/Monoryx"
-DEFAULT_VERSION="1.7.2"
+DEFAULT_VERSION="1.8.0"
 MIN_GLIBC="2.35"
 UPDATES_API_URL="https://demonz.org/api/projects/monoryx/updates?platform=linux"
 
@@ -413,24 +413,29 @@ acquire_payload() {
     fi
 
     EXE_SRC=""
+    UPDATER_SRC=""
     ICON_SRC=""
     UNINSTALL_SRC=""
 
     if [ -n "$script_dir" ] && [ -f "$script_dir/monoryx" ]; then
         EXE_SRC="$script_dir/monoryx"
+        [ -f "$script_dir/monoryx-updater" ] && UPDATER_SRC="$script_dir/monoryx-updater"
         [ -f "$script_dir/assets/icon.png" ] && ICON_SRC="$script_dir/assets/icon.png"
         [ -z "$ICON_SRC" ] && [ -f "$script_dir/icon.png" ] && ICON_SRC="$script_dir/icon.png"
         [ -f "$script_dir/uninstall.sh" ] && UNINSTALL_SRC="$script_dir/uninstall.sh"
     elif [ -n "$script_dir" ] && [ -f "$script_dir/target/release/monoryx" ]; then
         EXE_SRC="$script_dir/target/release/monoryx"
+        [ -f "$script_dir/target/release/monoryx-updater" ] && UPDATER_SRC="$script_dir/target/release/monoryx-updater"
         [ -f "$script_dir/assets/icon.png" ] && ICON_SRC="$script_dir/assets/icon.png"
         [ -f "$script_dir/installer/uninstall.sh" ] && UNINSTALL_SRC="$script_dir/installer/uninstall.sh"
     elif [ -n "$script_dir" ] && [ -f "$script_dir/../target/release/monoryx" ]; then
         EXE_SRC="$script_dir/../target/release/monoryx"
+        [ -f "$script_dir/../target/release/monoryx-updater" ] && UPDATER_SRC="$script_dir/../target/release/monoryx-updater"
         [ -f "$script_dir/../assets/icon.png" ] && ICON_SRC="$script_dir/../assets/icon.png"
         [ -f "$script_dir/uninstall.sh" ] && UNINSTALL_SRC="$script_dir/uninstall.sh"
     elif [ -f "./monoryx" ]; then
         EXE_SRC="./monoryx"
+        [ -f "./monoryx-updater" ] && UPDATER_SRC="./monoryx-updater"
         [ -f "./assets/icon.png" ] && ICON_SRC="./assets/icon.png"
         [ -z "$ICON_SRC" ] && [ -f "./icon.png" ] && ICON_SRC="./icon.png"
         [ -f "./uninstall.sh" ] && UNINSTALL_SRC="./uninstall.sh"
@@ -512,6 +517,7 @@ acquire_payload() {
     [ -f "$STAGE_DIR/pkg/monoryx" ] || fail "Extracted archive is missing the monoryx binary"
 
     EXE_SRC="$STAGE_DIR/pkg/monoryx"
+    [ -f "$STAGE_DIR/pkg/monoryx-updater" ] && UPDATER_SRC="$STAGE_DIR/pkg/monoryx-updater"
     [ -f "$STAGE_DIR/pkg/assets/icon.png" ] && ICON_SRC="$STAGE_DIR/pkg/assets/icon.png"
     [ -z "$ICON_SRC" ] && [ -f "$STAGE_DIR/pkg/icon.png" ] && ICON_SRC="$STAGE_DIR/pkg/icon.png"
     [ -f "$STAGE_DIR/pkg/uninstall.sh" ] && UNINSTALL_SRC="$STAGE_DIR/pkg/uninstall.sh"
@@ -562,6 +568,9 @@ install_files() {
 
     mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR" "$SUPPORT_DIR"
     install -m 755 "$EXE_SRC" "$BIN_DIR/$BIN_NAME"
+    if [ -n "$UPDATER_SRC" ] && [ -f "$UPDATER_SRC" ]; then
+        install -m 755 "$UPDATER_SRC" "$BIN_DIR/monoryx-updater"
+    fi
     ok "Binary installed at $BIN_DIR/$BIN_NAME"
 
     if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
@@ -854,7 +863,7 @@ maybe_launch() {
 uninstall_monoryx() {
     step "1/1" "Uninstalling MONORYX from $PREFIX_DIR"
     stop_running_monoryx
-    rm -f "$BIN_DIR/$BIN_NAME"
+    rm -f "$BIN_DIR/$BIN_NAME" "$BIN_DIR/monoryx-updater"
     rm -f "$APP_DIR/$BIN_NAME.desktop"
     rm -f "$ICON_DIR/$BIN_NAME.png"
     rm -f "$PIXMAP_DIR/$BIN_NAME.png"

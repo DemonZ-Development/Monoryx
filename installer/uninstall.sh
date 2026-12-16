@@ -22,7 +22,7 @@ if command -v pgrep >/dev/null 2>&1 && pgrep -x monoryx >/dev/null 2>&1; then
     sleep 1
 fi
 
-rm -f "$BIN_DIR/monoryx"
+rm -f "$BIN_DIR/monoryx" "$BIN_DIR/monoryx-updater"
 rm -f "$APP_DIR/monoryx.desktop"
 rm -f "$ICON_DIR/monoryx.png"
 rm -f "$PIXMAP_DIR/monoryx.png"

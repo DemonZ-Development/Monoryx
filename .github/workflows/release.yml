@@ -193,7 +193,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20
-          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 libasound2-dev libudev-dev libdbus-1-dev pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libwayland-dev libxkbcommon-dev dpkg-dev rpm
+          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 libasound2-dev libudev-dev libdbus-1-dev pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libwayland-dev libxkbcommon-dev dpkg-dev rpm zstd
       - name: Build release binary
         run: cargo build --release
       - name: Verify glibc compatibility
@@ -218,7 +218,8 @@ jobs:
           VERSION="$MONORYX_VERSION"
           mkdir -p dist/package
           cp target/release/monoryx dist/package/
-          chmod +x dist/package/monoryx
+          cp target/release/monoryx-updater dist/package/
+          chmod +x dist/package/monoryx dist/package/monoryx-updater
           sed -E "s|^DEFAULT_VERSION=\"[^\"]*\"|DEFAULT_VERSION=\"${VERSION}\"|" installer/install.sh > dist/package/install.sh
           chmod +x dist/package/install.sh
           cp installer/uninstall.sh dist/package/
@@ -231,8 +232,10 @@ jobs:
           chmod +x installer/linux/package-linux.sh
           installer/linux/package-linux.sh "$VERSION" target/release/monoryx . dist
           dpkg-deb -I "dist/monoryx-v${VERSION}-linux-x64.deb"
+          dpkg-deb -c "dist/monoryx-v${VERSION}-linux-x64.deb" | grep -q "usr/bin/monoryx-updater"
           rpm -qp --requires "dist/monoryx-v${VERSION}-linux-x64.rpm"
-          for artifact in "monoryx-v${VERSION}-linux-x64.tar.gz" "monoryx-v${VERSION}-linux-x64.deb" "monoryx-v${VERSION}-linux-x64.rpm"; do
+          tar --zstd -tf "dist/monoryx-v${VERSION}-linux-x64.pkg.tar.zst" | grep -q "^\.PKGINFO$"
+          for artifact in "monoryx-v${VERSION}-linux-x64.tar.gz" "monoryx-v${VERSION}-linux-x64.deb" "monoryx-v${VERSION}-linux-x64.rpm" "monoryx-v${VERSION}-linux-x64.pkg.tar.zst"; do
             sha256sum "dist/${artifact}" | awk -v name="$artifact" '{print $1 "  " name}' > "dist/${artifact}.sha256"
           done
           rm -rf dist/package
@@ -244,6 +247,7 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/*.sha256
             dist/*.sh
 

@@ -48,6 +48,11 @@ stage_tree() {
         "$root/usr/share/doc/monoryx"
 
     install -m 755 "$BINARY_PATH" "$root/usr/bin/monoryx"
+    local updater_path
+    updater_path="$(dirname "$BINARY_PATH")/monoryx-updater"
+    if [ -f "$updater_path" ]; then
+        install -m 755 "$updater_path" "$root/usr/bin/monoryx-updater"
+    fi
     write_desktop_entry "$root/usr/share/applications/monoryx.desktop"
     chmod 644 "$root/usr/share/applications/monoryx.desktop"
 
@@ -188,6 +193,7 @@ fi
 
 %files
 %attr(0755, root, root) /usr/bin/monoryx
+%attr(0755, root, root) /usr/bin/monoryx-updater
 %attr(0644, root, root) /usr/share/applications/monoryx.desktop
 /usr/share/icons/hicolor/128x128/apps/monoryx.png
 /usr/share/pixmaps/monoryx.png
@@ -203,5 +209,49 @@ EOF
     printf 'Built %s\n' "$out_rpm"
 }
 
+build_pkg() {
+    if ! command -v zstd >/dev/null 2>&1; then
+        printf 'zstd not found; skipping Arch package\n' >&2
+        return 0
+    fi
+    local pkg_root="$WORK_DIR/pkg"
+    local out_pkg="$OUT_DIR/monoryx-v${VERSION}-linux-x64.pkg.tar.zst"
+    local pkg_size=""
+    mkdir -p "$pkg_root"
+    stage_tree "$pkg_root"
+    pkg_size="$(du -sb "$pkg_root/usr" | awk '{print $1}')"
+
+    cat <<EOF > "$pkg_root/.PKGINFO"
+pkgname = monoryx
+pkgbase = monoryx
+pkgver = ${VERSION}-1
+pkgdesc = Lightweight Rust-native Minecraft Java Edition launcher
+url = https://demonz.org/projects/monoryx
+builddate = $(date +%s)
+packager = DemonZ Development <support@demonz.org>
+size = ${pkg_size}
+arch = x86_64
+license = Apache-2.0
+depend = glibc
+depend = libdbus
+depend = systemd-libs
+depend = alsa-lib
+depend = libx11
+depend = libxcursor
+depend = libxi
+depend = libxrandr
+depend = libxrender
+depend = wayland
+depend = libgl
+depend = libegl
+depend = libxkbcommon
+depend = libxkbcommon-x11
+EOF
+
+    tar --zstd -cf "$out_pkg" -C "$pkg_root" .PKGINFO usr
+    printf 'Built %s\n' "$out_pkg"
+}
+
 build_deb
 build_rpm
+build_pkg
