@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 pub mod account;
 pub mod app;
+pub mod audio;
 pub mod config;
 pub mod content;
 
@@ -129,6 +130,7 @@ impl eframe::App for MonoryxApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.state.music.stop();
         crate::ui::backdrop::destroy(&self.state.egui_ctx);
         self.state.save_config();
     }
