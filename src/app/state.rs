@@ -93,6 +93,7 @@ pub struct InstallOperation {
 pub enum RetryAction {
     Game(String),
     Loader(String, String),
+    Upgrade(String, String),
     Content(String, String, String, String, ContentKind, Option<String>),
     Update(String, UpdateInfo),
     Pack(String, String),
@@ -175,6 +176,14 @@ impl DiscoverSource {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct SeasonalCard {
+    pub key: String,
+    pub title: String,
+    pub lines: Vec<String>,
+    pub suggestion: bool,
+}
+
 pub struct AppState {
     pub discord: crate::discord::Presence,
     pub launcher_started_at: i64,
@@ -251,6 +260,15 @@ pub struct AppState {
     pub loader_update_busy: Option<String>,
     pub loader_update_error: String,
     pub loader_update_instance: Option<String>,
+    pub show_betas: bool,
+    pub upgrade_target: String,
+    pub upgrade_assessment: Option<crate::instance::upgrade::UpgradeAssessment>,
+    pub upgrade_checking: bool,
+    pub upgrade_confirm_for: Option<String>,
+    pub mc_upgrade_busy: Option<String>,
+    pub library_sort: u8,
+    pub discover_favorites_only: bool,
+    pub holiday_card: Option<SeasonalCard>,
     pub operations: std::collections::BTreeMap<String, InstallOperation>,
     pub downloads: HashMap<String, TrackedDownload>,
     pub downloads_history: Vec<TrackedDownload>,
@@ -286,6 +304,10 @@ pub struct AppState {
     pub new_draft: NewInstanceDraft,
     pub show_new_instance: bool,
     pub thumbnails: HashMap<String, egui::TextureHandle>,
+    pub thumb_dims: HashMap<String, (u32, u32)>,
+    pub content_icons: HashMap<String, egui::TextureHandle>,
+    pub content_icon_order: std::collections::VecDeque<String>,
+    pub attempted_content_icons: HashSet<String>,
     thumbnail_order: std::collections::VecDeque<String>,
     pub image_slots: std::sync::Arc<tokio::sync::Semaphore>,
     pub pending_thumbs: HashMap<String, bool>,
@@ -304,6 +326,7 @@ pub struct AppState {
     screenshot_thumbnail_order: std::collections::VecDeque<std::path::PathBuf>,
     pub pending_screenshot_thumbnails: HashSet<std::path::PathBuf>,
     pub screenshot_viewer: Option<std::path::PathBuf>,
+    pub pending_screenshot_delete: Option<std::path::PathBuf>,
     pub screenshot_full_image: Option<egui::TextureHandle>,
     pub screenshot_full_loading: bool,
     pub screenshot_full_error: String,
@@ -340,6 +363,8 @@ pub struct AppState {
     pub home_instance_search: String,
     pub home_grid_view: bool,
     pub home_screenshot_index: usize,
+    pub home_recent_worlds: Vec<crate::instance::worlds::WorldInfo>,
+    pub home_recent_worlds_for: Option<String>,
     pub changelog_modal: Option<crate::ui::changelog::ChangelogModal>,
     pub show_update_toast: bool,
     pub rail_expanded: bool,
@@ -353,6 +378,8 @@ pub struct AppState {
     pub saved_servers: HashMap<String, Vec<crate::instance::servers::SavedServer>>,
     pub server_pings: HashMap<String, crate::instance::servers::ServerPingResult>,
     pub pending_server_pings: HashSet<String>,
+    pub music: crate::audio::MusicEngine,
+    pub custom_music_tracks: Vec<String>,
     pub server_icons: HashMap<String, egui::TextureHandle>,
     pub active_server_dwell: HashMap<String, (String, Instant)>,
     pub last_session_target: HashMap<String, String>,
@@ -448,11 +475,13 @@ impl AppState {
             selected_instance = instance_list.first().map(|c| c.id.clone());
         }
         let show_snapshots = config.show_snapshots;
+        let show_betas_init = config.show_betas;
         let default_onboarding_user = config
             .profile
             .as_ref()
             .map(|p| p.username.clone())
             .unwrap_or_default();
+        let nexeu_api_key = config.nexeu.api_key.clone();
         let default_onboarding_use_microsoft =
             config.use_microsoft_auth && config.microsoft_profile.is_some();
         let mod_counts = HashMap::new();
@@ -468,7 +497,10 @@ impl AppState {
             install_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             dm,
             mr,
-            nexeu: crate::nexeu::Session::default(),
+            nexeu: crate::nexeu::Session {
+                api_key: nexeu_api_key,
+                ..Default::default()
+            },
             instances,
             tx,
             rx,
@@ -532,6 +564,15 @@ impl AppState {
             loader_update_busy: None,
             loader_update_error: String::new(),
             loader_update_instance: None,
+            show_betas: show_betas_init,
+            upgrade_target: String::new(),
+            upgrade_assessment: None,
+            upgrade_checking: false,
+            upgrade_confirm_for: None,
+            mc_upgrade_busy: None,
+            library_sort: 0,
+            discover_favorites_only: false,
+            holiday_card: None,
             operations: std::collections::BTreeMap::new(),
             downloads: HashMap::new(),
             downloads_history: Vec::new(),
@@ -567,8 +608,12 @@ impl AppState {
             new_draft: NewInstanceDraft::default(),
             show_new_instance: false,
             thumbnails: HashMap::new(),
+            thumb_dims: HashMap::new(),
+            content_icons: HashMap::new(),
+            content_icon_order: std::collections::VecDeque::new(),
+            attempted_content_icons: HashSet::new(),
             thumbnail_order: std::collections::VecDeque::new(),
-            image_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            image_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(3)),
             pending_thumbs: HashMap::new(),
             failed_thumbs: HashSet::new(),
             reset_discover_scroll: false,
@@ -585,6 +630,7 @@ impl AppState {
             screenshot_thumbnail_order: std::collections::VecDeque::new(),
             pending_screenshot_thumbnails: HashSet::new(),
             screenshot_viewer: None,
+            pending_screenshot_delete: None,
             screenshot_full_image: None,
             screenshot_full_loading: false,
             screenshot_full_error: String::new(),
@@ -621,6 +667,8 @@ impl AppState {
             home_instance_search: String::new(),
             home_grid_view: false,
             home_screenshot_index: 0,
+            home_recent_worlds: Vec::new(),
+            home_recent_worlds_for: None,
             changelog_modal: auto_changelog,
             show_update_toast: false,
             rail_expanded: false,
@@ -632,6 +680,8 @@ impl AppState {
             instance_icons: HashMap::new(),
             failed_instance_icons: HashSet::new(),
             saved_servers: HashMap::new(),
+            music: crate::audio::MusicEngine::new(),
+            custom_music_tracks: Vec::new(),
             server_pings: HashMap::new(),
             pending_server_pings: HashSet::new(),
             server_icons: HashMap::new(),
@@ -685,6 +735,7 @@ impl AppState {
         self.config.last_page = self.page.as_str().to_string();
         self.config.selected_instance = self.selected_instance.clone();
         self.config.show_snapshots = self.show_snapshots;
+        self.config.show_betas = self.show_betas;
         if let Err(error) = self.config.save(&self.paths.config_file()) {
             let message = error.user_message();
             tracing::error!("Could not save settings: {message}");
@@ -1035,6 +1086,7 @@ impl AppState {
         }
         crate::utils::system::trim_process_memory();
         match page {
+            Page::Home => self.home_recent_worlds_for = None,
             Page::Servers => {
                 if let Some(id) = self.selected_instance.clone() {
                     self.refresh_saved_servers(&id);
@@ -1107,6 +1159,15 @@ impl AppState {
             let _ = tx.send(AppEvent::PatchNoteFull(version, result));
             ctx.request_repaint();
         });
+    }
+
+    pub fn ensure_home_recent_worlds(&mut self, id: &str) {
+        if self.home_recent_worlds_for.as_deref() == Some(id) {
+            return;
+        }
+        self.home_recent_worlds_for = Some(id.to_string());
+        self.home_recent_worlds =
+            crate::instance::worlds::scan_recent(&self.instances, id, 3).unwrap_or_default();
     }
 
     pub fn refresh_worlds(&mut self) {
@@ -1315,6 +1376,44 @@ impl AppState {
         });
     }
 
+    pub fn delete_screenshot(&mut self, path: &std::path::Path) -> std::result::Result<(), String> {
+        let entry = self
+            .screenshots
+            .iter()
+            .find(|entry| entry.path == path)
+            .cloned()
+            .ok_or_else(|| "Screenshot not found in the gallery.".to_string())?;
+        let trash_dir = self
+            .instances
+            .game_dir(&entry.instance_id)
+            .join(".monoryx-trash")
+            .join("screenshots");
+        std::fs::create_dir_all(&trash_dir).map_err(|e| e.to_string())?;
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("screenshot.png");
+        let mut dest = trash_dir.join(file_name);
+        if dest.exists() {
+            let stamp = chrono::Utc::now().format("%Y%m%d%H%M%S");
+            dest = trash_dir.join(format!("{stamp}-{file_name}"));
+        }
+        std::fs::rename(path, &dest)
+            .or_else(|_| {
+                std::fs::copy(path, &dest).and_then(|_| std::fs::remove_file(path))?;
+                Ok::<(), std::io::Error>(())
+            })
+            .map_err(|e| format!("Could not move screenshot to trash: {e}"))?;
+        self.screenshots.retain(|entry| entry.path != path);
+        self.screenshot_thumbnails.remove(path);
+        if self.screenshot_viewer.as_deref() == Some(path) {
+            self.screenshot_viewer = None;
+            self.screenshot_full_image = None;
+            self.screenshot_full_loading = false;
+        }
+        Ok(())
+    }
+
     pub fn notify(&mut self, msg: impl Into<String>) {
         self.notice = msg.into();
         self.notice_at = Some(Instant::now());
@@ -1352,6 +1451,9 @@ impl AppState {
             RetryAction::Game(instance) => crate::app::tasks::repair_instance(self, instance),
             RetryAction::Loader(instance, version) => {
                 crate::app::tasks::install_loader_update(self, instance, version);
+            }
+            RetryAction::Upgrade(instance, target) => {
+                crate::app::tasks::upgrade_instance_mc(self, instance, target);
             }
             RetryAction::Content(instance, project, slug, title, kind, version) => {
                 let selected = self.selected_instance.replace(instance);
@@ -2005,6 +2107,7 @@ impl AppState {
                         };
                     }
                 }
+                crate::utils::system::trim_process_memory();
             }
             AppEvent::LoaderVersions(_kind, key, r) => {
                 if self.new_draft.loader_fetch_key != key {
@@ -2113,6 +2216,8 @@ impl AppState {
                 }
                 match r {
                     Ok(img) => {
+                        self.thumb_dims
+                            .insert(url.clone(), (img.width as u32, img.height as u32));
                         let cimg = egui::ColorImage::from_rgba_unmultiplied(
                             [img.width, img.height],
                             &img.pixels,
@@ -2425,6 +2530,44 @@ impl AppState {
                     Err(error) => self.loader_update_error = error,
                 }
             }
+            AppEvent::UpgradeAssessed(id, target, result) => {
+                self.upgrade_checking = false;
+                if self.edit_instance.as_ref().is_some_and(|cfg| cfg.id == id)
+                    && self.upgrade_target.trim() == target
+                {
+                    match result {
+                        Ok(assessment) => {
+                            self.edit_error.clear();
+                            self.upgrade_assessment = Some(assessment);
+                        }
+                        Err(error) => self.edit_error = error,
+                    }
+                }
+                ctx.request_repaint();
+            }
+            AppEvent::McUpgradeDone(id, result) => {
+                if self.mc_upgrade_busy.as_deref() != Some(&id) {
+                    return;
+                }
+                self.mc_upgrade_busy = None;
+                self.upgrade_confirm_for = None;
+                match result {
+                    Ok(target) => {
+                        self.upgrade_assessment = None;
+                        self.upgrade_target.clear();
+                        self.invalidate_instance_updates(&id);
+                        if self.edit_instance.as_ref().is_some_and(|cfg| cfg.id == id) {
+                            self.edit_instance = None;
+                        }
+                        self.refresh_instances();
+                        self.refresh_library();
+                        self.notify(format!("Instance upgraded to Minecraft {target}"));
+                    }
+                    Err(error) => {
+                        self.edit_error = error;
+                    }
+                }
+            }
             AppEvent::PlayStarted(id) => {
                 self.game_activities.insert(
                     id.clone(),
@@ -2607,6 +2750,7 @@ impl AppState {
                         self.launcher_update_error = Some(e);
                     }
                 }
+                crate::utils::system::trim_process_memory();
             }
             AppEvent::LauncherUpdateDownloadProgress(progress) => {
                 self.launcher_update_download_progress = progress;
@@ -3019,6 +3163,68 @@ impl AppState {
         }
     }
 
+    pub fn sync_music(&mut self, ctx: &egui::Context) {
+        let should_play = self.is_music_playing_now(ctx);
+        let music_dir = self.paths.music_dir();
+        self.music.update(
+            should_play,
+            self.config.music_volume,
+            &self.config.music_track,
+            self.config.theme,
+            &music_dir,
+        );
+    }
+
+    #[must_use]
+    pub fn is_music_playing_now(&self, ctx: &egui::Context) -> bool {
+        let any_playing = self.playing.values().any(|p| *p);
+        let focused = ctx.input(|i| i.focused);
+        self.config.music_enabled
+            && !self.config.boost_mode
+            && !self.launcher_hidden
+            && !(self.config.music_pause_in_game && any_playing)
+            && !(self.config.music_pause_unfocused && !focused)
+            && self.config.music_volume > 0.001
+    }
+
+    pub fn toggle_music(&mut self) {
+        self.config.music_enabled = !self.config.music_enabled;
+        self.save_config();
+        if self.config.music_enabled {
+            self.notify(format!(
+                "Background music on: {}",
+                self.active_music_label()
+            ));
+        } else {
+            self.notify("Background music muted");
+        }
+    }
+
+    pub fn refresh_custom_music(&mut self) {
+        self.custom_music_tracks = crate::audio::list_custom_tracks(&self.paths.music_dir());
+    }
+
+    #[must_use]
+    pub fn active_music_label(&self) -> String {
+        match &self.config.music_track {
+            crate::config::MusicTrack::MatchTheme => format!(
+                "Match theme ({})",
+                crate::audio::AmbientPreset::for_theme(self.config.theme).label()
+            ),
+            crate::config::MusicTrack::Custom(name) => {
+                if self.paths.music_dir().join(name).is_file() {
+                    name.clone()
+                } else {
+                    format!(
+                        "{} (fallback)",
+                        crate::audio::AmbientPreset::for_theme(self.config.theme).label()
+                    )
+                }
+            }
+            track => track.label(),
+        }
+    }
+
     pub fn refresh_gpus(&mut self) {
         self.gpu_loading = true;
         let tx = self.tx.clone();
@@ -3048,15 +3254,25 @@ impl AppState {
     }
 
     pub fn ensure_thumb(&mut self, url: &str) {
-        if self.pending_thumbs.len() >= 12 {
+        self.ensure_thumb_sized(url, 96, 96);
+    }
+
+    pub fn ensure_thumb_sized(&mut self, url: &str, max_w: u32, max_h: u32) {
+        if self.pending_thumbs.len() >= 16 {
             return;
         }
         if url.is_empty()
             || !url.starts_with("https://")
-            || self.thumbnails.contains_key(url)
             || self.pending_thumbs.contains_key(url)
             || self.failed_thumbs.contains(url)
         {
+            return;
+        }
+        let dims_ok = self
+            .thumb_dims
+            .get(url)
+            .is_some_and(|(w, h)| *w >= max_w && *h >= max_h);
+        if self.thumbnails.contains_key(url) && dims_ok {
             return;
         }
         self.pending_thumbs.insert(url.to_string(), true);
@@ -3087,7 +3303,7 @@ impl AppState {
                     }),
             };
             let decoded = match result {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode_image(bytes, 96, 96))
+                Ok(bytes) => tokio::task::spawn_blocking(move || decode_image(bytes, max_w, max_h))
                     .await
                     .map_err(|e| e.to_string())
                     .and_then(|r| r),
@@ -3154,13 +3370,12 @@ impl AppState {
                 .versions
                 .iter()
                 .filter(|e| {
-                    if e.kind == "release" {
-                        return true;
+                    match crate::minecraft::manifest::VersionGroup::of_entry(&e.kind, &e.id) {
+                        crate::minecraft::manifest::VersionGroup::Release => true,
+                        crate::minecraft::manifest::VersionGroup::Snapshot => self.show_snapshots,
+                        crate::minecraft::manifest::VersionGroup::Beta => self.show_betas,
+                        crate::minecraft::manifest::VersionGroup::Old => self.show_snapshots,
                     }
-                    if e.kind == "snapshot" {
-                        return self.show_snapshots;
-                    }
-                    self.show_snapshots
                 })
                 .map(|e| e.id.clone())
                 .collect();
@@ -3173,11 +3388,31 @@ impl AppState {
         }
     }
 
+    pub fn nexeu_remember_key(&mut self) {
+        let key = self.nexeu.api_key.trim().to_string();
+        if self.config.nexeu.api_key != key {
+            self.config.nexeu.api_key = key;
+            self.save_config();
+        }
+    }
+
+    pub fn nexeu_disconnect(&mut self) {
+        self.config.nexeu.clear();
+        self.save_config();
+        let generation = self.nexeu.generation.wrapping_add(1);
+        self.nexeu = crate::nexeu::Session {
+            generation,
+            ..Default::default()
+        };
+    }
+
     pub fn nexeu_refresh(&mut self) {
         if self.nexeu.api_key.trim().is_empty() {
             self.nexeu.error = "Enter a Nexeu game-panel API key first.".to_string();
             return;
         }
+        self.nexeu.api_key = self.nexeu.api_key.trim().to_string();
+        self.nexeu_remember_key();
         self.nexeu.loading = true;
         self.nexeu.generation = self.nexeu.generation.wrapping_add(1);
         let generation = self.nexeu.generation;

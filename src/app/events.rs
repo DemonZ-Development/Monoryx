@@ -190,6 +190,12 @@ pub enum AppEvent {
     ),
     LoaderUpdateChecked(String, std::result::Result<Option<String>, String>),
     LoaderUpdateDone(String, std::result::Result<String, String>),
+    UpgradeAssessed(
+        String,
+        String,
+        std::result::Result<crate::instance::upgrade::UpgradeAssessment, String>,
+    ),
+    McUpgradeDone(String, std::result::Result<String, String>),
     PlayStarted(String),
     GameActivity(String, crate::minecraft::activity::GameActivity),
     PlayFailed(String),

@@ -71,6 +71,7 @@ pub fn create_and_install(
     match create_instance_with_defaults(
         &state.instances,
         &state.config.memory,
+        state.config.default_sandbox,
         name,
         mc,
         loader,
@@ -114,6 +115,7 @@ pub fn create_and_install_custom(
     let mut cfg = match create_instance_with_defaults(
         &state.instances,
         &state.config.memory,
+        state.config.default_sandbox,
         name,
         mc,
         LoaderKind::Custom,
@@ -160,6 +162,7 @@ pub fn create_and_install_custom(
 fn create_instance_with_defaults(
     manager: &crate::instance::manager::InstanceManager,
     memory: &crate::config::MemoryDefaults,
+    default_sandbox: bool,
     name: String,
     minecraft_version: String,
     loader: LoaderKind,
@@ -168,16 +171,18 @@ fn create_instance_with_defaults(
     crate::utils::system::validate_memory(memory.min_mb, memory.max_mb)
         .map_err(crate::error::MonoryxError::InvalidConfig)?;
     let config = manager.create(name, minecraft_version, loader, loader_version)?;
-    save_new_instance_defaults(manager, memory, config)
+    save_new_instance_defaults(manager, memory, default_sandbox, config)
 }
 
 fn save_new_instance_defaults(
     manager: &crate::instance::manager::InstanceManager,
     memory: &crate::config::MemoryDefaults,
+    default_sandbox: bool,
     mut config: crate::instance::config::InstanceConfig,
 ) -> crate::error::Result<crate::instance::config::InstanceConfig> {
     config.memory_min_mb = memory.min_mb;
     config.memory_max_mb = memory.max_mb;
+    config.sandbox = default_sandbox;
     if let Err(error) = manager.save(&config) {
         if let Err(cleanup) = manager.delete(&config.id, true) {
             return Err(crate::error::MonoryxError::Instance(format!(
@@ -192,10 +197,11 @@ fn save_new_instance_defaults(
 fn configure_new_pack(
     manager: &crate::instance::manager::InstanceManager,
     memory: &crate::config::MemoryDefaults,
+    default_sandbox: bool,
     id: String,
 ) -> crate::error::Result<String> {
     let config = manager.get(&id)?;
-    save_new_instance_defaults(manager, memory, config).map(|config| config.id)
+    save_new_instance_defaults(manager, memory, default_sandbox, config).map(|config| config.id)
 }
 
 pub async fn install_instance_inner(
@@ -293,6 +299,34 @@ fn play_instance_target(
     } else {
         "Preparing Minecraft. See Downloads for progress.".to_string()
     });
+    if state.config.offline_skin_mod_compat {
+        if let Ok(cfg) = state.instances.get(&instance_id) {
+            if let Some(account) = state.config.active_account_ref() {
+                if account.is_offline() {
+                    let username = account.username().to_string();
+                    let skin_path = state
+                        .paths
+                        .root()
+                        .join("skins")
+                        .join(format!("{username}.png"));
+                    let game_dir = state.instances.game_dir(&instance_id);
+                    if skin_path.is_file()
+                        && !crate::ui::skins::instance_has_skin_mod(&game_dir)
+                        && !matches!(
+                            cfg.loader,
+                            crate::instance::config::LoaderKind::Vanilla
+                                | crate::instance::config::LoaderKind::Custom
+                        )
+                    {
+                        state.notify(
+                            "Skin tip: your offline skin is copied into this instance, but it only renders in game with CustomSkinLoader or OfflineSkins installed. Install it from the Skins page or Library, then relaunch."
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+        }
+    }
     let operation_id = format!("launch-{instance_id}");
     state.operations.insert(
         operation_id.clone(),
@@ -428,7 +462,15 @@ async fn play_inner(
     instances
         .ensure_game_dirs(instance_id)
         .map_err(|e| e.user_message())?;
-    let version_id = if cfg.resolved_version_id.is_empty() {
+    let resolved_path = paths
+        .versions_dir()
+        .join(&cfg.resolved_version_id)
+        .join(format!("{}.json", cfg.resolved_version_id));
+    let metadata_missing = cfg.resolved_version_id.is_empty() || !resolved_path.is_file();
+    if metadata_missing && !cfg.resolved_version_id.is_empty() {
+        phase("Version metadata was missing. Repairing this instance first...");
+    }
+    let version_id = if metadata_missing {
         let loader = crate::loaders::loader_for(cfg.loader);
         let effective_loader_ver =
             if cfg.loader == LoaderKind::Custom && !cfg.custom_version_json.trim().is_empty() {
@@ -453,8 +495,11 @@ async fn play_inner(
         .versions_dir()
         .join(&version_id)
         .join(format!("{version_id}.json"));
-    let version_text = std::fs::read_to_string(&version_path)
-        .map_err(|e| format!("Version metadata missing, repair the instance. ({e})"))?;
+    let version_text = std::fs::read_to_string(&version_path).map_err(|e| {
+        format!(
+            "Version metadata for '{version_id}' is still missing after repair. Use Repair files in the instance settings. ({e})"
+        )
+    })?;
     let version: crate::minecraft::version::VersionJson = serde_json::from_str(&version_text)
         .map_err(|e| format!("Corrupt version metadata: {e}"))?;
     let problems = crate::minecraft::installer::validate_install(
@@ -616,6 +661,10 @@ async fn play_inner(
         quick_play_singleplayer: quick_play_world,
         quick_play_multiplayer: quick_play_server,
         extra_classpath_jars: extra_classpath_jars.clone(),
+        sandbox: cfg.sandbox,
+        sandbox_isolate_network: cfg.sandbox_isolate_network,
+        sandbox_home: instances.instance_dir(instance_id).join("sandbox-home"),
+        app_data_dir: paths.root().to_path_buf(),
     };
     let mut cp_entries = extra_classpath_jars;
     cp_entries.extend(crate::minecraft::libraries::build_classpath(
@@ -742,6 +791,34 @@ pub fn install_mod(
         _ => ContentKind::Mod,
     };
     install_content(state, project_id, slug, title, kind, version_id);
+}
+
+pub fn install_skin_support(state: &mut AppState) {
+    match state.selected() {
+        Some(cfg)
+            if matches!(
+                cfg.loader,
+                crate::instance::config::LoaderKind::Vanilla
+                    | crate::instance::config::LoaderKind::Custom
+            ) =>
+        {
+            state.fail(
+                "CustomSkinLoader needs a Fabric, Forge, NeoForge, or Quilt instance. Your offline skin PNG is already copied into each instance; install the loader mod into a modded instance to see the skin in game."
+                    .to_string(),
+            );
+        }
+        Some(_) => {
+            install_content(
+                state,
+                "customskinloader".to_string(),
+                "customskinloader".to_string(),
+                "CustomSkinLoader".to_string(),
+                ContentKind::Mod,
+                None,
+            );
+        }
+        None => state.fail("Select an instance first.".to_string()),
+    }
 }
 
 pub fn install_content(
@@ -1096,6 +1173,212 @@ pub fn install_loader_update(state: &mut AppState, instance_id: String, version:
     });
 }
 
+pub fn check_upgrade_compatibility(
+    state: &mut AppState,
+    cfg: crate::instance::config::InstanceConfig,
+    target_mc: String,
+) {
+    let target_mc = target_mc.trim().to_string();
+    if target_mc.is_empty() {
+        state.edit_error = "Choose a Minecraft version first.".to_string();
+        return;
+    }
+    state.upgrade_checking = true;
+    state.upgrade_assessment = None;
+    state.upgrade_confirm_for = None;
+    state.edit_error.clear();
+    let entries =
+        crate::content::ContentStore::for_instance(&state.instances.instance_dir(&cfg.id)).load();
+    let http = state.http.clone();
+    let tx = state.tx.clone();
+    let ctx = state.egui_ctx.clone();
+    state.runtime.spawn(async move {
+        let result = match cfg.loader {
+            LoaderKind::Vanilla => Ok(crate::instance::upgrade::assess(
+                &cfg,
+                &entries.entries,
+                &target_mc,
+                Some(std::slice::from_ref(&target_mc)),
+            )),
+            LoaderKind::Custom => Ok(crate::instance::upgrade::assess(
+                &cfg,
+                &entries.entries,
+                &target_mc,
+                None,
+            )),
+            _ => {
+                let loader = crate::loaders::loader_for(cfg.loader);
+                match loader.available_versions(&http, &target_mc).await {
+                    Ok(available) => Ok(crate::instance::upgrade::assess(
+                        &cfg,
+                        &entries.entries,
+                        &target_mc,
+                        Some(&available),
+                    )),
+                    Err(error) => Err(format!(
+                        "Could not check {} support for Minecraft {target_mc}: {}",
+                        cfg.loader.display_name(),
+                        error.user_message()
+                    )),
+                }
+            }
+        };
+        let _ = tx.send(AppEvent::UpgradeAssessed(cfg.id, target_mc, result));
+        ctx.request_repaint();
+    });
+}
+
+pub fn upgrade_instance_mc(state: &mut AppState, instance_id: String, target_mc: String) {
+    let op_id = format!("upgrade:{instance_id}");
+    if !state.start_operation(
+        &op_id,
+        format!("Upgrading instance to Minecraft {target_mc}"),
+        Some(instance_id.clone()),
+        crate::app::state::RetryAction::Upgrade(instance_id.clone(), target_mc.clone()),
+    ) {
+        return;
+    }
+    state.mc_upgrade_busy = Some(instance_id.clone());
+    state.edit_error.clear();
+    let instances = state.instances.clone();
+    let dm = state.dm.clone();
+    let paths = state.paths.clone();
+    let http = state.http.clone();
+    let tx = state.tx.clone();
+    let slots = state.install_slots.clone();
+    state.runtime.spawn(async move {
+        let Ok(_permit) = slots.acquire_owned().await else {
+            return;
+        };
+        let _ = tx.send(AppEvent::InstallProgress(
+            op_id.clone(),
+            "Checking loader support…".into(),
+            0,
+            0,
+        ));
+        let result =
+            upgrade_instance_inner(&dm, &http, &paths, &instances, &instance_id, &target_mc).await;
+        let _ = tx.send(AppEvent::OperationFinished(
+            op_id,
+            result.as_ref().map(|_| ()).map_err(Clone::clone),
+        ));
+        let _ = tx.send(AppEvent::McUpgradeDone(instance_id, result));
+    });
+}
+
+async fn upgrade_instance_inner(
+    dm: &DownloadManager,
+    http: &reqwest::Client,
+    paths: &crate::storage::paths::MonoryxPaths,
+    instances: &crate::instance::manager::InstanceManager,
+    instance_id: &str,
+    target_mc: &str,
+) -> std::result::Result<String, String> {
+    let target_mc = target_mc.trim().to_string();
+    let mut cfg = instances.get(instance_id).map_err(|e| e.user_message())?;
+    if target_mc.is_empty() {
+        return Err("Choose a Minecraft version first.".to_string());
+    }
+    if cfg.minecraft_version == target_mc {
+        return Err(format!("This instance already uses Minecraft {target_mc}."));
+    }
+    if cfg.loader == LoaderKind::Custom {
+        return Err(
+            "Custom Software instances cannot be upgraded automatically. Create a new instance for the target version and copy your saves and mods over."
+                .to_string(),
+        );
+    }
+    let entries =
+        crate::content::ContentStore::for_instance(&instances.instance_dir(instance_id)).load();
+    let loader = crate::loaders::loader_for(cfg.loader);
+    let available: Option<Vec<String>> = if cfg.loader == LoaderKind::Vanilla {
+        Some(vec![target_mc.clone()])
+    } else {
+        match loader.available_versions(http, &target_mc).await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                return Err(format!(
+                    "Could not check {} support for Minecraft {target_mc}: {}",
+                    cfg.loader.display_name(),
+                    e.user_message()
+                ))
+            }
+        }
+    };
+    let assessment =
+        crate::instance::upgrade::assess(&cfg, &entries.entries, &target_mc, available.as_deref());
+    if assessment.is_blocked() {
+        return Err(format!(
+            "No {} build is published for Minecraft {target_mc} yet. Vanilla and other loaders may already support it; pick a different target or loader check later.",
+            cfg.loader.display_name()
+        ));
+    }
+    let available = available.unwrap_or_default();
+    let target_loader_version = if cfg.loader == LoaderKind::Vanilla {
+        String::new()
+    } else {
+        loader
+            .latest_stable(http, &target_mc)
+            .await
+            .map_err(|e| e.user_message())?
+    };
+    let _ = available;
+    let from_version = cfg.minecraft_version.clone();
+    let from_loader_version = cfg.loader_version.clone();
+    let quarantined = crate::instance::upgrade::quarantine_mods(
+        instances,
+        &cfg,
+        &assessment.incompatible_mods,
+        &target_mc,
+    )
+    .map_err(|e| e.user_message())?;
+    cfg.minecraft_version = target_mc.clone();
+    cfg.loader_version = target_loader_version.clone();
+    cfg.resolved_version_id.clear();
+    cfg.appcds_pending = false;
+    cfg.upgrade_history
+        .push(crate::instance::config::UpgradeRecord {
+            from_version: from_version.clone(),
+            to_version: target_mc.clone(),
+            from_loader_version,
+            to_loader_version: target_loader_version.clone(),
+            at: chrono::Utc::now().to_rfc3339(),
+            quarantined_mods: quarantined.clone(),
+        });
+    instances.save(&cfg).map_err(|e| e.user_message())?;
+
+    let install_result = async {
+        let resolved = loader
+            .install(dm, paths, &target_mc, &target_loader_version)
+            .await
+            .map_err(|e| e.user_message())?;
+        crate::minecraft::installer::install_version(dm, paths, &resolved, None)
+            .await
+            .map_err(|e| e.user_message())?;
+        let mut saved = instances.get(instance_id).map_err(|e| e.user_message())?;
+        saved.resolved_version_id = resolved.id;
+        instances.save(&saved).map_err(|e| e.user_message())?;
+        Ok::<(), String>(())
+    }
+    .await;
+
+    if let Err(error) = install_result {
+        match crate::instance::upgrade::rollback_last_upgrade(instances, instance_id) {
+            Ok(_) => {
+                return Err(format!(
+                    "Upgrade to Minecraft {target_mc} failed ({error}). Your instance was rolled back to {from_version} and quarantined mods were restored."
+                ))
+            }
+            Err(rollback_error) => {
+                return Err(format!(
+                    "Upgrade to Minecraft {target_mc} failed ({error}). Automatic rollback also failed ({rollback_error}); your pre-upgrade snapshot is kept in instance settings history."
+                ))
+            }
+        }
+    }
+    Ok(target_mc)
+}
+
 pub fn repair_instance(state: &mut AppState, instance_id: String) {
     let op_id = format!("game:{instance_id}");
     let name = state
@@ -1164,6 +1447,7 @@ pub fn install_pack_file(state: &mut AppState, path: std::path::PathBuf) {
     let paths = state.paths.clone();
     let instances = state.instances.clone();
     let memory = state.config.memory.clone();
+    let default_sandbox = state.config.default_sandbox;
     let tx = state.tx.clone();
     let ctx = state.egui_ctx.clone();
     let slots = state.install_slots.clone();
@@ -1180,7 +1464,9 @@ pub fn install_pack_file(state: &mut AppState, path: std::path::PathBuf) {
         let r =
             crate::modrinth::modpack::install_mrpack(&dm, &paths, &instances, &path, None, None)
                 .await
-                .and_then(|rep| configure_new_pack(&instances, &memory, rep.instance_id))
+                .and_then(|rep| {
+                    configure_new_pack(&instances, &memory, default_sandbox, rep.instance_id)
+                })
                 .map_err(|e| e.user_message());
         let _ = tx.send(AppEvent::PackInstallDone(op_id, r));
         ctx.request_repaint();
@@ -1202,6 +1488,7 @@ pub fn install_modpack(state: &mut AppState, slug: String, title: String) {
     let paths = state.paths.clone();
     let instances = state.instances.clone();
     let memory = state.config.memory.clone();
+    let default_sandbox = state.config.default_sandbox;
     let tx = state.tx.clone();
     let ctx = state.egui_ctx.clone();
     let slots = state.install_slots.clone();
@@ -1256,7 +1543,7 @@ pub fn install_modpack(state: &mut AppState, slug: String, title: String) {
             .await
             .map_err(|e| e.user_message())?;
             let _ = tokio::fs::remove_file(&dest).await;
-            configure_new_pack(&instances, &memory, rep.instance_id)
+            configure_new_pack(&instances, &memory, default_sandbox, rep.instance_id)
                 .map_err(|error| error.user_message())
         }
         .await;
@@ -1361,13 +1648,8 @@ pub fn download_launcher_update(state: &AppState, info: crate::app::LauncherUpda
     let root = state.paths.root().to_path_buf();
     state.runtime.spawn(async move {
         let result = async {
-            #[cfg(not(target_os = "windows"))]
             {
-                let _ = (&http, &info, &root);
-                Err("In-app installation is currently available on Windows only.".to_string())
-            }
-            #[cfg(target_os = "windows")]
-            {
+                let platform = crate::app::updater::api_platform(std::env::consts::OS);
                 use futures::StreamExt;
                 use tokio::io::AsyncWriteExt;
 
@@ -1377,16 +1659,19 @@ pub fn download_launcher_update(state: &AppState, info: crate::app::LauncherUpda
                 let url = info
                     .download_url
                     .ok_or("No update download URL was published.")?;
-                let filename = crate::app::updater::validated_update_filename(
+                let filename = crate::app::updater::validated_platform_filename(
                     &asset.direct_url,
                     &info.latest_version,
+                    platform,
                 )?;
                 if filename != asset.file_name {
                     return Err("Update filename does not match its release asset.".into());
                 }
                 let parsed_version = semver::Version::parse(&info.latest_version)
                     .map_err(|_| "Invalid update version.".to_string())?;
-                if url != crate::app::updater::download_url("windows", &parsed_version) {
+                if url != crate::app::updater::expected_download_url(platform, &parsed_version)
+                    && !(platform == "linux" && url == asset.direct_url)
+                {
                     return Err("Update URL does not match the official download endpoint.".into());
                 }
                 let expected = match asset.sha256.as_deref() {
@@ -1472,14 +1757,19 @@ pub fn download_launcher_update(state: &AppState, info: crate::app::LauncherUpda
                 let mut header_file = tokio::fs::File::open(&partial)
                     .await
                     .map_err(|e| e.to_string())?;
-                let mut header = [0_u8; 2];
-                header_file
-                    .read_exact(&mut header)
+                let mut header = [0_u8; 8];
+                let read = header_file
+                    .read(&mut header)
                     .await
                     .map_err(|e| e.to_string())?;
-                if &header != b"MZ" {
+                if !crate::app::updater::update_header_matches(
+                    &filename,
+                    &header[..read.min(header.len())],
+                ) {
                     let _ = tokio::fs::remove_file(&partial).await;
-                    return Err("Downloaded update is not a Windows executable.".to_string());
+                    return Err(format!(
+                        "Downloaded update does not match the expected {filename} file type."
+                    ));
                 }
                 drop(header_file);
                 let hash_path = partial.clone();
@@ -1828,6 +2118,7 @@ mod instance_defaults_tests {
         let created = create_instance_with_defaults(
             &manager,
             &memory,
+            true,
             "New".into(),
             "1.21.1".into(),
             LoaderKind::Vanilla,
@@ -1836,11 +2127,13 @@ mod instance_defaults_tests {
         .unwrap();
         let saved = manager.get(&created.id).unwrap();
         assert_eq!((saved.memory_min_mb, saved.memory_max_mb), (1024, 8192));
+        assert!(saved.sandbox);
         let unchanged = manager.get(&existing.id).unwrap();
         assert_eq!(
             (unchanged.memory_min_mb, unchanged.memory_max_mb),
             (512, 3072)
         );
+        assert!(!unchanged.sandbox);
     }
 
     #[test]
@@ -1856,6 +2149,7 @@ mod instance_defaults_tests {
         assert!(create_instance_with_defaults(
             &manager,
             &memory,
+            false,
             "Invalid".into(),
             "1.21.1".into(),
             LoaderKind::Vanilla,
@@ -1872,7 +2166,7 @@ mod instance_defaults_tests {
             )
             .unwrap();
         let path = manager.instance_dir(&imported.id);
-        assert!(configure_new_pack(&manager, &memory, imported.id).is_err());
+        assert!(configure_new_pack(&manager, &memory, false, imported.id).is_err());
         assert!(!path.exists());
     }
 }
