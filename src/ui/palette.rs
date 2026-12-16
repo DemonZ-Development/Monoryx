@@ -96,6 +96,13 @@ fn commands(state: &AppState) -> Vec<Command> {
         group: "Actions",
         run: act(|state: &mut AppState| state.start_tour()),
     });
+    list.push(Command {
+        label: "Toggle background music".into(),
+        hint: "Audio".into(),
+        slash: "/music",
+        group: "Actions",
+        run: act(|state: &mut AppState| state.toggle_music()),
+    });
     for theme in crate::config::ThemeKind::all() {
         let (icon, _) = theme.short_badge();
         let slash: &'static str = match theme {
@@ -108,6 +115,7 @@ fn commands(state: &AppState) -> Vec<Command> {
             crate::config::ThemeKind::Nord => "/nord",
             crate::config::ThemeKind::Crimson => "/crimson",
             crate::config::ThemeKind::Halloween => "/halloween",
+            crate::config::ThemeKind::Christmas => "/christmas",
             crate::config::ThemeKind::SoftPink => "/softpink",
             crate::config::ThemeKind::SoftBrown => "/softbrown",
             crate::config::ThemeKind::PaperLight => "/paper",

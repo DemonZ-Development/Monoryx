@@ -1,7 +1,6 @@
 use crate::config::ThemeKind;
 use crate::ui::theme::{apply_custom_accent, palette_for, Palette};
 use std::path::Path;
-use std::sync::Arc;
 
 #[must_use]
 pub fn render_rgba(p: Palette, size: u32) -> Vec<u8> {
@@ -16,6 +15,26 @@ pub fn render_rgba(p: Palette, size: u32) -> Vec<u8> {
     let bg_bot = p.bg;
     let accent = p.accent;
     let accent_hi = p.accent_hover;
+
+    let mut flake_segments: Vec<((f32, f32), (f32, f32))> = Vec::new();
+    for k in 0..6 {
+        let ang = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 3.0;
+        let dir = (ang.cos(), ang.sin());
+        flake_segments.push(((0.0, 0.0), (dir.0 * 0.95, dir.1 * 0.95)));
+        for (t, blen) in [(0.34_f32, 0.34_f32), (0.55, 0.27), (0.74, 0.18)] {
+            let base = (dir.0 * 0.95 * t, dir.1 * 0.95 * t);
+            for side in [-1.0_f32, 1.0] {
+                let bang = ang + side * 0.73;
+                flake_segments.push((
+                    base,
+                    (
+                        base.0 + blen * 0.95 * bang.cos(),
+                        base.1 + blen * 0.95 * bang.sin(),
+                    ),
+                ));
+            }
+        }
+    }
 
     for y in 0..size {
         for x in 0..size {
@@ -59,11 +78,32 @@ pub fn render_rgba(p: Palette, size: u32) -> Vec<u8> {
 
             let nx = (px - half) / (s * 0.32);
             let ny = (py - half) / (s * 0.32);
-            if in_monogram_m(nx, ny) {
-                let m_t = ((ny + 1.0) * 0.5).clamp(0.0, 1.0);
-                r = accent_hi.r() as f32 * (1.0 - m_t) + accent.r() as f32 * m_t;
-                g = accent_hi.g() as f32 * (1.0 - m_t) + accent.g() as f32 * m_t;
-                b = accent_hi.b() as f32 * (1.0 - m_t) + accent.b() as f32 * m_t;
+            let mut flake_d = f32::INFINITY;
+            for &((ax, ay), (bx, by)) in &flake_segments {
+                let vx = bx - ax;
+                let vy = by - ay;
+                let seg_len2 = (vx * vx + vy * vy).max(1e-6);
+                let t = (((nx - ax) * vx + (ny - ay) * vy) / seg_len2).clamp(0.0, 1.0);
+                let dx = ax + vx * t - nx;
+                let dy = ay + vy * t - ny;
+                flake_d = flake_d.min((dx * dx + dy * dy).sqrt());
+            }
+            let smooth = |edge0: f32, edge1: f32, x: f32| {
+                let t = ((edge0 - x) / (edge0 - edge1)).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            };
+            let deep_mask = smooth(0.115, 0.055, flake_d);
+            if deep_mask > 0.001 {
+                r = r * (1.0 - deep_mask) + accent.r() as f32 * deep_mask;
+                g = g * (1.0 - deep_mask) + accent.g() as f32 * deep_mask;
+                b = b * (1.0 - deep_mask) + accent.b() as f32 * deep_mask;
+            }
+            let center_d = (nx * nx + ny * ny).sqrt();
+            let core_mask = smooth(0.075, 0.028, flake_d).max(smooth(0.20, 0.15, center_d));
+            if core_mask > 0.001 {
+                r = r * (1.0 - core_mask) + accent_hi.r() as f32 * core_mask;
+                g = g * (1.0 - core_mask) + accent_hi.g() as f32 * core_mask;
+                b = b * (1.0 - core_mask) + accent_hi.b() as f32 * core_mask;
             }
 
             let idx = ((y * size + x) * 4) as usize;
@@ -74,23 +114,6 @@ pub fn render_rgba(p: Palette, size: u32) -> Vec<u8> {
         }
     }
     pixels
-}
-
-fn in_monogram_m(nx: f32, ny: f32) -> bool {
-    if !(-0.92..=0.92).contains(&nx) || !(-0.88..=0.88).contains(&ny) {
-        return false;
-    }
-    let left_bar = (-0.92..=-0.52).contains(&nx);
-    let right_bar = (0.52..=0.92).contains(&nx);
-    let diag_l = (-0.64..=0.12).contains(&nx) && {
-        let center_y = -0.78 + (nx + 0.64) * 1.48;
-        (ny - center_y).abs() <= 0.24 && ny <= 0.26
-    };
-    let diag_r = (-0.12..=0.64).contains(&nx) && {
-        let center_y = -0.78 + (0.64 - nx) * 1.48;
-        (ny - center_y).abs() <= 0.24 && ny <= 0.26
-    };
-    left_bar || right_bar || diag_l || diag_r
 }
 
 #[must_use]
@@ -158,13 +181,13 @@ pub fn sync_theme_icon(
     if already {
         return;
     }
-    ctx.data_mut(|data| data.insert_temp(id, key));
-
-    let window_icon = render_window_icon(theme, custom_accent);
-    ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(window_icon))));
 
     #[cfg(target_os = "windows")]
     {
+        if !apply_windows_window_icon(theme, custom_accent) {
+            return;
+        }
+        ctx.data_mut(|data| data.insert_temp(id, key));
         if data_root.as_os_str().is_empty() {
             return;
         }
@@ -178,9 +201,130 @@ pub fn sync_theme_icon(
     }
     #[cfg(not(target_os = "windows"))]
     {
+        ctx.data_mut(|data| data.insert_temp(id, key));
+        let window_icon = render_window_icon(theme, custom_accent);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(std::sync::Arc::new(
+            window_icon,
+        ))));
         let _ = data_root;
     }
 }
+
+#[cfg(target_os = "windows")]
+static ACTIVE_WINDOWS_ICONS: std::sync::Mutex<Option<(isize, isize)>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+fn create_windows_hicon(
+    theme: ThemeKind,
+    custom_accent: Option<[u8; 3]>,
+    size: u32,
+) -> Option<windows_sys::Win32::UI::WindowsAndMessaging::HICON> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, LR_DEFAULTCOLOR};
+    let p = apply_custom_accent(palette_for(theme), custom_accent);
+    let rgba = render_rgba(p, size);
+    let img = image::RgbaImage::from_raw(size, size, rgba)?;
+    let mut png_bytes = Vec::new();
+    img.write_to(
+        &mut std::io::Cursor::new(&mut png_bytes),
+        image::ImageFormat::Png,
+    )
+    .ok()?;
+    let handle = unsafe {
+        CreateIconFromResourceEx(
+            png_bytes.as_ptr(),
+            png_bytes.len() as u32,
+            1,
+            0x0003_0000,
+            size as i32,
+            size as i32,
+            LR_DEFAULTCOLOR,
+        )
+    };
+    if handle.is_null() {
+        None
+    } else {
+        Some(handle)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_hicons_to_hwnds(hwnds: &[windows_sys::Win32::Foundation::HWND], big: isize, small: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SendMessageW, ICON_BIG, ICON_SMALL, WM_SETICON,
+    };
+    for &hwnd in hwnds {
+        unsafe {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big);
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small);
+            #[cfg(target_pointer_width = "64")]
+            {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{
+                    SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM,
+                };
+                SetClassLongPtrW(hwnd, GCLP_HICON, big);
+                SetClassLongPtrW(hwnd, GCLP_HICONSM, small);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn apply_windows_window_icon(theme: ThemeKind, custom_accent: Option<[u8; 3]>) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GetSystemMetrics, HICON, SM_CXICON, SM_CXSMICON,
+    };
+    let hwnds = crate::utils::system::find_monoryx_windows(Some(std::process::id()));
+    if hwnds.is_empty() {
+        return false;
+    }
+    let big_size = unsafe { GetSystemMetrics(SM_CXICON) }.clamp(32, 128) as u32;
+    let small_size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
+    let Some(big_handle) = create_windows_hicon(theme, custom_accent, big_size) else {
+        return false;
+    };
+    let Some(small_handle) = create_windows_hicon(theme, custom_accent, small_size) else {
+        unsafe {
+            DestroyIcon(big_handle);
+        }
+        return false;
+    };
+    let big = big_handle as isize;
+    let small = small_handle as isize;
+    apply_hicons_to_hwnds(&hwnds, big, small);
+    let previous = match ACTIVE_WINDOWS_ICONS.lock() {
+        Ok(mut slot) => slot.replace((big, small)),
+        Err(_) => None,
+    };
+    if let Some((old_big, old_small)) = previous {
+        unsafe {
+            if old_big != 0 {
+                DestroyIcon(old_big as HICON);
+            }
+            if old_small != 0 {
+                DestroyIcon(old_small as HICON);
+            }
+        }
+    }
+    true
+}
+
+#[cfg(target_os = "windows")]
+pub fn reapply_windows_window_icon() {
+    let icons = match ACTIVE_WINDOWS_ICONS.lock() {
+        Ok(slot) => *slot,
+        Err(_) => None,
+    };
+    let Some((big, small)) = icons else {
+        return;
+    };
+    let hwnds = crate::utils::system::find_monoryx_windows(Some(std::process::id()));
+    if !hwnds.is_empty() {
+        apply_hicons_to_hwnds(&hwnds, big, small);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn reapply_windows_window_icon() {}
 
 #[cfg(target_os = "windows")]
 fn write_and_apply_windows_shortcut_icon(
@@ -207,6 +351,8 @@ fn write_and_apply_windows_shortcut_icon(
              foreach ($lnk in Get-ChildItem -Path $d -Filter '*MONORYX*.lnk' -ErrorAction SilentlyContinue) {{ \
                  try {{ \
                      $sc = $ws.CreateShortcut($lnk.FullName); \
+                      if ([string]::IsNullOrWhiteSpace($sc.TargetPath)) {{ continue }}; \
+                      if (-not (Test-Path $sc.TargetPath)) {{ continue }}; \
                      if ($sc.IconLocation -ne $ico) {{ \
                          $sc.IconLocation = $ico; \
                          $sc.Save(); \
@@ -252,5 +398,22 @@ mod tests {
         assert_eq!(icon.width, 64);
         assert_eq!(icon.height, 64);
         assert_eq!(icon.rgba.len(), 64 * 64 * 4);
+    }
+
+    fn icon_pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * width + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    }
+
+    #[test]
+    fn snowflake_arms_render_in_theme_accent() {
+        let frosted = render_window_icon(ThemeKind::Christmas, None);
+        let arm = icon_pixel(&frosted.rgba, 64, 32, 18);
+        assert!(arm[2] > 180 && arm[2] > arm[0] + 40, "{arm:?}");
+        let tile = icon_pixel(&frosted.rgba, 64, 8, 32);
+        assert!(tile[2] < 140, "{tile:?}");
+        let spooky = render_window_icon(ThemeKind::Halloween, None);
+        let arm = icon_pixel(&spooky.rgba, 64, 32, 18);
+        assert!(arm[0] > 200 && arm[2] < 140, "{arm:?}");
     }
 }

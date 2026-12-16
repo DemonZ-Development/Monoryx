@@ -7,6 +7,7 @@ use std::collections::HashMap;
 #[test]
 fn review_home_worlds_crash_and_discord_layouts() {
     let output_dir = std::env::var_os("MONORYX_UI_REVIEW").map(std::path::PathBuf::from);
+    let only = std::env::var("MONORYX_UI_REVIEW_ONLY").ok();
     for (label, page, width, height, theme, crash) in [
         (
             "home-wide",
@@ -481,7 +482,52 @@ fn review_home_worlds_crash_and_discord_layouts() {
             ThemeKind::Aether,
             false,
         ),
+        (
+            "home-christmas",
+            Page::Home,
+            1536,
+            816,
+            ThemeKind::Christmas,
+            false,
+        ),
+        (
+            "instances-christmas",
+            Page::Instances,
+            1280,
+            800,
+            ThemeKind::Christmas,
+            false,
+        ),
+        (
+            "onboarding-christmas",
+            Page::Onboarding,
+            1280,
+            800,
+            ThemeKind::Christmas,
+            false,
+        ),
+        (
+            "discover-christmas",
+            Page::Discover,
+            1536,
+            816,
+            ThemeKind::Christmas,
+            false,
+        ),
+        (
+            "library-christmas",
+            Page::Library,
+            1280,
+            800,
+            ThemeKind::Christmas,
+            false,
+        ),
     ] {
+        if let Some(filter) = &only {
+            if !filter.split(',').any(|part| label.contains(part.trim())) {
+                continue;
+            }
+        }
         let is_halloween = label == "home-halloween";
         let ctx = egui::Context::default();
         let temp = tempfile::tempdir().unwrap();
@@ -549,6 +595,8 @@ fn review_home_worlds_crash_and_discord_layouts() {
             Some(crate::account::offline::OfflineProfile::new("PreviewPlayer").unwrap())
         };
         state.config.theme = theme;
+        state.config.dismissed_christmas_suggestion = true;
+        state.holiday_card = None;
         if label.starts_with("rail-") {
             state.config.ui_layout = crate::config::UiLayout::Rail;
         } else if label.starts_with("topbar-")
@@ -799,6 +847,15 @@ fn review_home_worlds_crash_and_discord_layouts() {
             modified: now,
             bytes: 60_000_000,
         }];
+        state.home_recent_worlds = state
+            .worlds
+            .snapshot
+            .worlds
+            .iter()
+            .take(3)
+            .cloned()
+            .collect();
+        state.home_recent_worlds_for = Some(first.id.clone());
         if crash {
             let log = "Mod 'CraftyAI' (craftyai) 1.4.0 requires version 0.160.6 or later of mod 'Fabric API' (fabric-api), which is missing!";
             state.crash_report = Some(crate::minecraft::crash::CrashInfo {

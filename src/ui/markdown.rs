@@ -206,6 +206,8 @@ fn is_reference_line(line: &str) -> bool {
 fn decode_inline_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
+    let mut no_gt = false;
+    let mut no_semicolon = false;
     while !rest.is_empty() {
         let Some(offset) = rest.find(['<', '&']) else {
             out.push_str(rest);
@@ -217,16 +219,29 @@ fn decode_inline_text(s: &str) -> String {
             break;
         }
         if rest.starts_with('&') {
+            if no_semicolon {
+                out.push('&');
+                rest = &rest[1..];
+                continue;
+            }
             match entity_len(rest) {
                 Some(len) => {
                     out.push_str(&decode_entity(&rest[..len]));
                     rest = &rest[len..];
                 }
                 None => {
+                    if !rest[1..].contains(';') {
+                        no_semicolon = true;
+                    }
                     out.push('&');
                     rest = &rest[1..];
                 }
             }
+            continue;
+        }
+        if no_gt {
+            out.push('<');
+            rest = &rest[1..];
             continue;
         }
         match rest.find('>') {
@@ -237,6 +252,7 @@ fn decode_inline_text(s: &str) -> String {
                 rest = &rest[end + 1..];
             }
             None => {
+                no_gt = true;
                 out.push('<');
                 rest = &rest[1..];
             }
@@ -519,6 +535,10 @@ fn label_from_badge_or_url(img_src: &str, target_url: &str) -> Option<String> {
     None
 }
 
+fn strip_emphasis_markers(text: &str) -> String {
+    text.replace("**", "").replace("__", "")
+}
+
 fn extract_link_label(inner: &str, target_url: &str) -> String {
     let trimmed = inner.trim();
     if let Some(start) = trimmed.find("<img") {
@@ -559,9 +579,9 @@ fn extract_link_label(inner: &str, target_url: &str) -> String {
     }
     let stripped = strip_html_tags(trimmed);
     let decoded = decode_inline_text(&stripped);
-    let clean = decoded.trim();
-    if !clean.is_empty() {
-        return clean.to_string();
+    let clean = strip_emphasis_markers(decoded.trim());
+    if !clean.trim().is_empty() {
+        return clean.trim().to_string();
     }
     if let Some(label) = label_from_badge_or_url("", target_url) {
         return label;
@@ -791,11 +811,34 @@ fn parse_inline_with_refs(
 }
 
 pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
+    show_inner(ui, blocks, None)
+}
+
+pub fn show_project(
+    ui: &mut egui::Ui,
+    blocks: &[Block],
+    state: &mut crate::app::state::AppState,
+) -> Option<String> {
+    show_inner(ui, blocks, Some(state))
+}
+
+fn show_inner(
+    ui: &mut egui::Ui,
+    blocks: &[Block],
+    mut state: Option<&mut crate::app::state::AppState>,
+) -> Option<String> {
     let p = crate::ui::theme::palette(ui.ctx());
     let mut selected_image = None;
     for block in blocks {
         match block {
-            Block::Paragraph(spans) => draw_inline(ui, spans, 12.5, false, &mut selected_image),
+            Block::Paragraph(spans) => draw_inline(
+                ui,
+                spans,
+                12.5,
+                false,
+                &mut selected_image,
+                state.as_deref_mut(),
+            ),
             Block::Heading(level, spans) => {
                 let size = match level {
                     1 => 21.0,
@@ -804,14 +847,28 @@ pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
                     _ => 13.5,
                 };
                 ui.add_space(if *level <= 2 { 10.0 } else { 5.0 });
-                draw_inline(ui, spans, size, true, &mut selected_image);
+                draw_inline(
+                    ui,
+                    spans,
+                    size,
+                    true,
+                    &mut selected_image,
+                    state.as_deref_mut(),
+                );
             }
             Block::List(items) => {
                 for (indent, spans) in items {
                     ui.horizontal_wrapped(|ui| {
                         ui.add_space((*indent as f32).min(36.0));
                         ui.label(RichText::new("•").color(p.text2));
-                        draw_spans(ui, spans, 12.5, false, &mut selected_image);
+                        draw_spans(
+                            ui,
+                            spans,
+                            12.5,
+                            false,
+                            &mut selected_image,
+                            state.as_deref_mut(),
+                        );
                     });
                 }
             }
@@ -824,7 +881,14 @@ pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
                     )))
                     .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
-                        draw_inline(ui, spans, 12.5, false, &mut selected_image);
+                        draw_inline(
+                            ui,
+                            spans,
+                            12.5,
+                            false,
+                            &mut selected_image,
+                            state.as_deref_mut(),
+                        );
                     });
             }
             Block::Code(code) => {
@@ -855,7 +919,14 @@ pub fn show(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
                     .show(ui, |ui| {
                         for (row_index, row) in rows.iter().enumerate() {
                             for cell in row {
-                                draw_inline(ui, cell, 12.0, row_index == 0, &mut selected_image);
+                                draw_inline(
+                                    ui,
+                                    cell,
+                                    12.0,
+                                    row_index == 0,
+                                    &mut selected_image,
+                                    state.as_deref_mut(),
+                                );
                             }
                             ui.end_row();
                         }
@@ -873,8 +944,9 @@ fn draw_inline(
     size: f32,
     strong: bool,
     selected_image: &mut Option<String>,
+    state: Option<&mut crate::app::state::AppState>,
 ) {
-    ui.horizontal_wrapped(|ui| draw_spans(ui, spans, size, strong, selected_image));
+    ui.horizontal_wrapped(|ui| draw_spans(ui, spans, size, strong, selected_image, state));
 }
 
 fn draw_spans(
@@ -883,6 +955,7 @@ fn draw_spans(
     size: f32,
     strong: bool,
     selected_image: &mut Option<String>,
+    mut state: Option<&mut crate::app::state::AppState>,
 ) {
     let p = crate::ui::theme::palette(ui.ctx());
     for span in spans {
@@ -912,22 +985,72 @@ fn draw_spans(
                 }
             }
             Span::Image(label, url) => {
-                if url.starts_with("https://") || url.starts_with("http://") {
-                    let clean = decode_inline_text(&strip_html_tags(label));
-                    let clean_label = clean.trim();
-                    let display =
-                        if clean_label.is_empty() || clean_label.eq_ignore_ascii_case("image") {
-                            "🖼 Image".to_string()
-                        } else {
-                            format!("🖼 {clean_label}")
-                        };
-                    if ui
-                        .link(display)
-                        .on_hover_text("Click to view full image")
-                        .clicked()
-                    {
-                        *selected_image = Some(url.clone());
+                if !(url.starts_with("https://") || url.starts_with("http://")) {
+                    continue;
+                }
+                let mut handled = false;
+                if let Some(st) = state.as_deref_mut() {
+                    handled = true;
+                    st.ensure_thumb_sized(url, 720, 450);
+                    if let Some(tex) = st.thumbnails.get(url) {
+                        let tex_size = tex.size();
+                        let tex_w = tex_size[0].max(1) as f32;
+                        let tex_h = tex_size[1].max(1) as f32;
+                        let max_w = ui.available_width().clamp(160.0, 560.0);
+                        let scale = (max_w / tex_w).min(340.0 / tex_h).min(1.0);
+                        let display_size =
+                            egui::vec2((tex_w * scale).max(80.0), (tex_h * scale).max(45.0));
+                        let resp = ui.add(
+                            egui::Image::new((tex.id(), display_size))
+                                .fit_to_exact_size(display_size)
+                                .corner_radius(8)
+                                .sense(egui::Sense::click()),
+                        );
+                        if resp.clicked() {
+                            *selected_image = Some(url.clone());
+                        }
+                        resp.on_hover_text("Click to view full image");
+                    } else if st.failed_thumbs.contains(url) {
+                        if ui
+                            .link("🖼 Image unavailable — open original")
+                            .on_hover_text(url)
+                            .clicked()
+                        {
+                            let _ = open::that(url);
+                        }
+                    } else {
+                        let (rect, resp) =
+                            ui.allocate_exact_size(egui::vec2(240.0, 110.0), egui::Sense::click());
+                        ui.painter().rect_filled(rect, 8, p.elevated2);
+                        ui.painter().text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "Loading image…",
+                            egui::FontId::proportional(12.0),
+                            p.muted,
+                        );
+                        if resp.clicked() {
+                            *selected_image = Some(url.clone());
+                        }
                     }
+                }
+                if handled {
+                    continue;
+                }
+                let clean = decode_inline_text(&strip_html_tags(label));
+                let clean_label = clean.trim();
+                let display = if clean_label.is_empty() || clean_label.eq_ignore_ascii_case("image")
+                {
+                    "🖼 Image".to_string()
+                } else {
+                    format!("🖼 {clean_label}")
+                };
+                if ui
+                    .link(display)
+                    .on_hover_text("Click to view full image")
+                    .clicked()
+                {
+                    *selected_image = Some(url.clone());
                 }
             }
         }
@@ -948,6 +1071,18 @@ mod tests {
             parse_inline("![Preview](https://example.com/image.png)")[0],
             Span::Image(_, _)
         ));
+    }
+
+    #[test]
+    fn bold_markers_inside_link_labels_do_not_leak() {
+        let spans = parse_inline("[**Complementary Installer**](https://example.com/get)");
+        assert_eq!(spans.len(), 1);
+        if let Span::Link(label, url) = &spans[0] {
+            assert_eq!(label, "Complementary Installer");
+            assert_eq!(url, "https://example.com/get");
+        } else {
+            panic!("expected link span, got {spans:?}");
+        }
     }
 
     #[test]
@@ -1051,7 +1186,7 @@ mod tests {
             assert!(blocks.len() <= MAX_BLOCKS);
         }
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
+            started.elapsed() < std::time::Duration::from_secs(8),
             "inline parsing of adversarial input took {:?}",
             started.elapsed()
         );

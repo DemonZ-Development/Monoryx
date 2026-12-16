@@ -27,16 +27,74 @@ pub fn card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let p = crate::ui::theme::palette(ui.ctx());
     let corner = CornerRadius::same(crate::ui::theme::card_radius(ui.ctx()));
     let margin = crate::ui::theme::card_margin(ui.ctx());
-    let frame = egui::Frame::new()
+    let mut frame = egui::Frame::new()
         .fill(p.elevated)
-        .stroke(Stroke::new(1.0_f32, p.border))
+        .stroke(Stroke::new(1.0_f32, card_border(ui.ctx(), p)))
         .corner_radius(corner)
-        .inner_margin(egui::Margin::same(margin))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
+        .inner_margin(egui::Margin::same(margin));
+    if let Some(shadow) = frosted_card_shadow(ui.ctx()) {
+        frame = frame.shadow(shadow);
+    }
+    let frame = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
     gloss_highlight(ui, frame.response.rect);
+}
+
+fn card_border(ctx: &egui::Context, p: crate::ui::theme::Palette) -> Color32 {
+    if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas {
+        Color32::from_rgba_unmultiplied(p.border.r(), p.border.g(), p.border.b(), 150)
+    } else {
+        p.border
+    }
+}
+
+fn frosted_card_shadow(ctx: &egui::Context) -> Option<egui::Shadow> {
+    (crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas).then_some(
+        egui::Shadow {
+            offset: [0, 10],
+            blur: 26,
+            spread: 0,
+            color: Color32::from_black_alpha(58),
+        },
+    )
+}
+
+pub fn nav_selected_fill(p: crate::ui::theme::Palette) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        p.accent.r(),
+        p.accent.g(),
+        p.accent.b(),
+        if p.is_light { 48 } else { 40 },
+    )
+}
+
+pub fn nav_selected_stroke(p: crate::ui::theme::Palette) -> Stroke {
+    Stroke::new(
+        1.0_f32,
+        Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 120),
+    )
+}
+
+pub fn primary_gloss(painter: &egui::Painter, rect: egui::Rect) {
+    let inset = rect.width().mul_add(0.04, 4.0).clamp(8.0, 18.0);
+    if rect.width() > inset * 2.0 + 2.0 {
+        painter.line_segment(
+            [
+                rect.left_top() + egui::vec2(inset, 1.5),
+                rect.right_top() + egui::vec2(-inset, 1.5),
+            ],
+            Stroke::new(1.0_f32, Color32::from_white_alpha(72)),
+        );
+        painter.line_segment(
+            [
+                rect.left_bottom() + egui::vec2(inset, -1.5),
+                rect.right_bottom() + egui::vec2(-inset, -1.5),
+            ],
+            Stroke::new(1.0_f32, Color32::from_black_alpha(30)),
+        );
+    }
 }
 
 pub use crate::ui::theme::format_last_played;
@@ -207,8 +265,8 @@ pub fn hero_card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     } else {
         14
     });
-    let border_stroke = Stroke::new(1.0_f32, p.border);
-    let frame = egui::Frame::new()
+    let border_stroke = Stroke::new(1.0_f32, card_border(ui.ctx(), p));
+    let mut frame = egui::Frame::new()
         .fill(p.elevated)
         .stroke(border_stroke)
         .corner_radius(corner)
@@ -218,11 +276,14 @@ pub fn hero_card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
             } else {
                 24
             },
-        ))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
+        ));
+    if let Some(shadow) = frosted_card_shadow(ui.ctx()) {
+        frame = frame.shadow(shadow);
+    }
+    let frame = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
     gloss_highlight(ui, frame.response.rect);
     halloween_accent(ui, frame.response.rect);
 }
@@ -237,6 +298,21 @@ fn gloss_highlight(ui: &egui::Ui, rect: egui::Rect) {
                 rect.right_top() + egui::vec2(-14.0, 1.0),
             ],
             Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(190, 225, 255, 65)),
+        );
+    } else if theme == crate::config::ThemeKind::Christmas {
+        ui.painter().line_segment(
+            [
+                rect.left_top() + egui::vec2(18.0, 1.0),
+                rect.right_top() + egui::vec2(-18.0, 1.0),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(226, 245, 255, 42)),
+        );
+        ui.painter().line_segment(
+            [
+                rect.left_top() + egui::vec2(30.0, 3.0),
+                rect.right_top() + egui::vec2(-30.0, 3.0),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(125, 211, 252, 14)),
         );
     } else if crate::ui::theme::is_studio(ui.ctx()) {
         let sheen = if p.is_light {
@@ -408,6 +484,344 @@ pub fn draw_pine_tree(
     );
 }
 
+pub fn draw_decorated_pine(painter: &egui::Painter, base: egui::Pos2, height: f32, width: f32) {
+    let green = Color32::from_rgb(22, 92, 58);
+    let green_dark = Color32::from_rgb(14, 64, 40);
+    let _ = ((base.x * 10.0) as i32)
+        .unsigned_abs()
+        .wrapping_add(height as u32);
+    draw_pine_tree(painter, base, height, width, green);
+    let snow = Color32::from_rgba_unmultiplied(255, 255, 255, 200);
+    for (y_frac, w_frac) in [(0.18_f32, 1.0_f32), (0.44, 0.78), (0.68, 0.55)] {
+        let y = base.y - height * y_frac;
+        let half = width * 0.5 * w_frac;
+        painter.line_segment(
+            [egui::pos2(base.x - half, y), egui::pos2(base.x + half, y)],
+            Stroke::new(2.0_f32, snow.gamma_multiply(0.55)),
+        );
+    }
+    let baubles = [
+        Color32::from_rgb(214, 48, 49),
+        Color32::from_rgb(245, 196, 81),
+        Color32::from_rgb(125, 211, 252),
+        Color32::from_rgb(255, 240, 200),
+    ];
+    let spots: [(f32, f32); 9] = [
+        (-0.34, 0.30),
+        (0.30, 0.36),
+        (-0.12, 0.48),
+        (0.38, 0.52),
+        (-0.36, 0.58),
+        (0.08, 0.62),
+        (-0.18, 0.72),
+        (0.20, 0.78),
+        (0.0, 0.88),
+    ];
+    for (i, (fx, fy)) in spots.iter().enumerate() {
+        let spread = width * 0.5 * (1.05 - fy * 0.75);
+        let pos = egui::pos2(base.x + fx * spread * 2.0, base.y - height * fy);
+        painter.circle_filled(
+            pos,
+            (height * 0.022).clamp(2.5, 6.0),
+            baubles[i % baubles.len()],
+        );
+    }
+    let _ = green_dark;
+    let star = egui::pos2(base.x, base.y - height - height * 0.045);
+    let sr = height * 0.075;
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(star.x, star.y - sr),
+            egui::pos2(star.x + sr * 0.28, star.y - sr * 0.28),
+            egui::pos2(star.x + sr, star.y),
+            egui::pos2(star.x + sr * 0.28, star.y + sr * 0.28),
+            egui::pos2(star.x, star.y + sr),
+            egui::pos2(star.x - sr * 0.28, star.y + sr * 0.28),
+            egui::pos2(star.x - sr, star.y),
+            egui::pos2(star.x - sr * 0.28, star.y - sr * 0.28),
+        ],
+        Color32::from_rgb(245, 196, 81),
+        Stroke::NONE,
+    ));
+}
+
+pub fn fill_heightfield(
+    painter: &egui::Painter,
+    top_points: &[egui::Pos2],
+    bottom_y: f32,
+    color: Color32,
+) {
+    if top_points.len() < 2 {
+        return;
+    }
+    let anchor = egui::pos2(
+        (top_points.first().unwrap().x + top_points.last().unwrap().x) * 0.5,
+        bottom_y,
+    );
+    for pair in top_points.windows(2) {
+        painter.add(egui::epaint::PathShape::convex_polygon(
+            vec![pair[0], pair[1], anchor],
+            color,
+            Stroke::NONE,
+        ));
+    }
+}
+
+pub fn banner_styles() -> [&'static str; 7] {
+    [
+        "auto",
+        "pine",
+        "aurora",
+        "ember",
+        "deepsea",
+        "sakura",
+        "goldnight",
+    ]
+}
+
+fn banner_seed(text: &str) -> u32 {
+    text.bytes().fold(2166136261_u32, |acc, b| {
+        (acc ^ b as u32).wrapping_mul(16777619)
+    })
+}
+
+fn banner_rand(seed: u32, index: u32) -> f32 {
+    let mut x = seed ^ index.wrapping_mul(2654435761);
+    x ^= x >> 13;
+    x = x.wrapping_mul(2246822519);
+    x ^= x >> 15;
+    x as f32 / u32::MAX as f32
+}
+
+pub fn draw_instance_banner(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    instance_id: &str,
+    name: &str,
+    style: &str,
+    corner: CornerRadius,
+) {
+    if rect.width() < 40.0 || rect.height() < 20.0 {
+        return;
+    }
+    let seed = banner_seed(&format!("{instance_id}:{name}"));
+    let styles = banner_styles();
+    let chosen = if style == "auto" || style.is_empty() {
+        styles[1 + (seed as usize % (styles.len() - 1))]
+    } else {
+        style
+    };
+    let banner_asset: Option<(&'static str, &'static [u8])> = match chosen {
+        "pine" => Some(("banner-pine", BANNER_PINE_BYTES)),
+        "aurora" => Some(("banner-aurora", BANNER_AURORA_BYTES)),
+        "ember" => Some(("banner-ember", BANNER_EMBER_BYTES)),
+        "deepsea" => Some(("banner-deepsea", BANNER_DEEPSEA_BYTES)),
+        "sakura" => Some(("banner-sakura", BANNER_SAKURA_BYTES)),
+        "goldnight" => Some(("banner-goldnight", BANNER_GOLDNIGHT_BYTES)),
+        _ => None,
+    };
+    if let Some((tex_name, bytes)) = banner_asset {
+        if let Some(tex) = aurora_texture(painter.ctx(), tex_name, bytes) {
+            let focal_y = match chosen {
+                "pine" => 0.24,
+                "aurora" => 0.40,
+                "ember" => 0.43,
+                "deepsea" => 0.58,
+                "sakura" => 0.42,
+                "goldnight" => 0.24,
+                _ => 0.45,
+            };
+            let tex_size = tex.size();
+            let tex_aspect = tex_size[0].max(1) as f32 / tex_size[1].max(1) as f32;
+            let rect_aspect = rect.width() / rect.height().max(1.0);
+            let visible_h = if rect_aspect > tex_aspect {
+                (tex_aspect / rect_aspect).clamp(0.05, 1.0)
+            } else {
+                1.0
+            };
+            let shift_y = if visible_h < 0.999 {
+                ((focal_y - visible_h * 0.5) / (1.0 - visible_h)).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            draw_rounded_cover_image(painter, rect, &tex, 0.5, shift_y, corner);
+            return;
+        }
+    }
+    let (top_color, mid_color, bottom_color, accent_color, silhouette): (
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+    ) = match chosen {
+        "aurora" => (
+            Color32::from_rgb(8, 18, 38),
+            Color32::from_rgb(10, 44, 52),
+            Color32::from_rgb(8, 30, 28),
+            Color32::from_rgb(110, 231, 205),
+            Color32::from_rgb(6, 20, 20),
+        ),
+        "ember" => (
+            Color32::from_rgb(38, 14, 18),
+            Color32::from_rgb(88, 28, 20),
+            Color32::from_rgb(28, 12, 16),
+            Color32::from_rgb(251, 146, 60),
+            Color32::from_rgb(20, 8, 12),
+        ),
+        "deepsea" => (
+            Color32::from_rgb(8, 28, 58),
+            Color32::from_rgb(10, 64, 92),
+            Color32::from_rgb(6, 24, 48),
+            Color32::from_rgb(125, 211, 252),
+            Color32::from_rgb(4, 16, 34),
+        ),
+        "sakura" => (
+            Color32::from_rgb(52, 24, 44),
+            Color32::from_rgb(92, 36, 66),
+            Color32::from_rgb(30, 18, 38),
+            Color32::from_rgb(249, 168, 212),
+            Color32::from_rgb(24, 12, 28),
+        ),
+        "goldnight" => (
+            Color32::from_rgb(10, 12, 28),
+            Color32::from_rgb(18, 20, 44),
+            Color32::from_rgb(8, 10, 22),
+            Color32::from_rgb(245, 196, 81),
+            Color32::from_rgb(6, 8, 18),
+        ),
+        _ => (
+            Color32::from_rgb(8, 32, 24),
+            Color32::from_rgb(14, 62, 42),
+            Color32::from_rgb(6, 24, 18),
+            Color32::from_rgb(245, 196, 81),
+            Color32::from_rgb(5, 20, 14),
+        ),
+    };
+
+    let strips = 14;
+    for i in 0..strips {
+        let t = i as f32 / (strips - 1) as f32;
+        let color = if t < 0.5 {
+            top_color.lerp_to_gamma(mid_color, t * 2.0)
+        } else {
+            mid_color.lerp_to_gamma(bottom_color, (t - 0.5) * 2.0)
+        };
+        let y0 = rect.top() + rect.height() * t;
+        let y1 = rect.top() + rect.height() * ((i + 1) as f32 / strips as f32) + 1.0;
+        painter.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(rect.left(), y0), egui::pos2(rect.right(), y1)),
+            0,
+            color,
+        );
+    }
+
+    for i in 0..26 {
+        let x = rect.left() + banner_rand(seed, i * 3 + 1) * rect.width();
+        let y = rect.top() + banner_rand(seed, i * 3 + 2) * rect.height() * 0.55;
+        let r = 1.0 + banner_rand(seed, i * 3 + 3) * 1.6;
+        painter.circle_filled(
+            egui::pos2(x, y),
+            r,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+        );
+    }
+
+    let sun_x = rect.left() + rect.width() * (0.12 + banner_rand(seed, 77) * 0.7);
+    let sun_y = rect.top() + rect.height() * 0.36;
+    let sun_r = rect.height() * 0.20;
+    painter.circle_filled(
+        egui::pos2(sun_x, sun_y),
+        sun_r * 1.8,
+        Color32::from_rgba_unmultiplied(accent_color.r(), accent_color.g(), accent_color.b(), 36),
+    );
+    painter.circle_filled(
+        egui::pos2(sun_x, sun_y),
+        sun_r,
+        Color32::from_rgba_unmultiplied(accent_color.r(), accent_color.g(), accent_color.b(), 210),
+    );
+
+    if chosen == "aurora" {
+        for band in 0..3_u8 {
+            let mut prev: Option<egui::Pos2> = None;
+            let base_y = rect.top() + rect.height() * (0.20 + band as f32 * 0.14);
+            let mut x = rect.left();
+            while x <= rect.right() {
+                let frac = (x - rect.left()) / rect.width().max(1.0);
+                let pos = egui::pos2(
+                    x,
+                    base_y
+                        + (frac * 9.0
+                            + band as f32 * 1.7
+                            + banner_rand(seed, 40 + band as u32) * 3.0)
+                            .sin()
+                            * 7.0,
+                );
+                if let Some(prev_pos) = prev {
+                    painter.line_segment(
+                        [prev_pos, pos],
+                        Stroke::new(
+                            5.0 - band as f32,
+                            Color32::from_rgba_unmultiplied(110, 231, 205, 90 - band * 22),
+                        ),
+                    );
+                }
+                prev = Some(pos);
+                x += 14.0;
+            }
+        }
+    }
+
+    let layer_count = 3;
+    for layer in 0..layer_count {
+        let base_frac = 0.62 + layer as f32 * 0.13;
+        let amp = rect.height() * (0.10 + layer as f32 * 0.045);
+        let mut pts = Vec::new();
+        let steps = 14;
+        for step in 0..=steps {
+            let frac = step as f32 / steps as f32;
+            let jitter = banner_rand(seed, 100 + layer * 31 + step * 7) - 0.5;
+            let y = rect.top()
+                + rect.height() * base_frac
+                + jitter * amp
+                + (frac * std::f32::consts::TAU * (1.0 + layer as f32 * 0.4)).sin() * amp * 0.35;
+            pts.push(egui::pos2(rect.left() + rect.width() * frac, y));
+        }
+        let shade = silhouette.gamma_multiply(1.0 + layer as f32 * 0.35);
+        fill_heightfield(painter, &pts, rect.bottom(), shade);
+    }
+
+    if chosen == "pine" || chosen == "auto" {
+        let mut x = rect.left() + 14.0 + banner_rand(seed, 900) * 30.0;
+        let mut idx = 0_u32;
+        while x < rect.right() - 12.0 {
+            let h = rect.height() * (0.42 + banner_rand(seed, 910 + idx) * 0.3);
+            let w = h * 0.52;
+            draw_pine_tree(
+                painter,
+                egui::pos2(x, rect.bottom() - 2.0),
+                h,
+                w,
+                silhouette,
+            );
+            x += w * 1.5 + 8.0;
+            idx += 1;
+        }
+    }
+
+    if chosen == "sakura" {
+        for i in 0..18 {
+            let x = rect.left() + banner_rand(seed, 500 + i * 5) * rect.width();
+            let y = rect.top() + banner_rand(seed, 501 + i * 5) * rect.height() * 0.8;
+            painter.circle_filled(
+                egui::pos2(x, y),
+                2.2,
+                Color32::from_rgba_unmultiplied(249, 168, 212, 170),
+            );
+        }
+    }
+}
+
 pub fn draw_dead_tree(painter: &egui::Painter, base: egui::Pos2, height: f32, color: Color32) {
     let stroke = Stroke::new(1.5_f32, color);
     let thin_stroke = Stroke::new(1.0_f32, color);
@@ -560,6 +974,560 @@ pub fn draw_small_pumpkin(
         for w in mouth_pts.windows(2) {
             painter.line_segment([w[0], w[1]], Stroke::new(eye_size * 0.9, eye_color));
         }
+    }
+}
+
+pub fn draw_logo_mark(painter: &egui::Painter, rect: egui::Rect) {
+    let theme = crate::ui::theme::current_theme(painter.ctx());
+    if let Some(tex) = theme_emblem_texture(painter.ctx(), theme) {
+        painter.image(
+            tex.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        return;
+    }
+    let p = crate::ui::theme::palette(painter.ctx());
+    let bg = if p.is_light {
+        p.elevated2
+    } else {
+        Color32::from_rgb(9, 26, 38)
+    };
+    painter.rect_filled(rect, CornerRadius::same(7), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        Stroke::new(1.2_f32, p.accent.gamma_multiply(0.75)),
+        egui::StrokeKind::Inside,
+    );
+    let x0 = rect.left() + rect.width() * 0.18;
+    let x1 = rect.right() - rect.width() * 0.18;
+    let yt = rect.top() + rect.height() * 0.30;
+    let yb = rect.bottom() - rect.height() * 0.22;
+    let cx = (x0 + x1) * 0.5;
+    let valley = rect.top() + rect.height() * 0.56;
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(x0, yb),
+            egui::pos2(x0, yt),
+            egui::pos2(x0 + (x1 - x0) * 0.25, valley - rect.height() * 0.06),
+            egui::pos2(cx, valley + rect.height() * 0.04),
+            egui::pos2(cx, yb),
+        ],
+        p.accent_hover,
+        Stroke::NONE,
+    ));
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(x1, yb),
+            egui::pos2(x1, yt),
+            egui::pos2(x1 - (x1 - x0) * 0.25, valley - rect.height() * 0.06),
+            egui::pos2(cx, valley + rect.height() * 0.04),
+            egui::pos2(cx, yb),
+        ],
+        p.accent,
+        Stroke::NONE,
+    ));
+    let _ = p;
+}
+
+pub fn draw_aurora_scene(painter: &egui::Painter, rect: egui::Rect, with_cabin: bool) {
+    if rect.width() < 80.0 || rect.height() < 50.0 {
+        return;
+    }
+    let sky_top = Color32::from_rgb(5, 12, 30);
+    let sky_mid = Color32::from_rgb(10, 32, 58);
+    let sky_low = Color32::from_rgb(16, 58, 84);
+    let strips = 56;
+    for i in 0..strips {
+        let t = i as f32 / (strips - 1) as f32;
+        let color = if t < 0.55 {
+            sky_top.lerp_to_gamma(sky_mid, t / 0.55)
+        } else {
+            sky_mid.lerp_to_gamma(sky_low, (t - 0.55) / 0.45)
+        };
+        let y0 = rect.top() + rect.height() * t;
+        let y1 = rect.top() + rect.height() * ((i + 1) as f32 / strips as f32) + 1.0;
+        painter.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(rect.left(), y0), egui::pos2(rect.right(), y1)),
+            0,
+            color,
+        );
+    }
+    for band in 0..3_u32 {
+        let mut prev: Option<egui::Pos2> = None;
+        let base_y = rect.top() + rect.height() * (0.16 + band as f32 * 0.10);
+        let mut x = rect.left();
+        while x <= rect.right() {
+            let frac = (x - rect.left()) / rect.width().max(1.0);
+            let pos = egui::pos2(
+                x,
+                base_y
+                    + (frac * 8.0 + band as f32 * 1.9).sin() * rect.height() * 0.045
+                    + (frac * 23.0 + band as f32).sin() * rect.height() * 0.012,
+            );
+            if let Some(prev_pos) = prev {
+                for (offset, width, alpha) in [(0.0_f32, 6.0_f32, 30_u8), (5.0, 3.0, 52)] {
+                    let shifted = |p: egui::Pos2| egui::pos2(p.x, p.y + offset);
+                    painter.line_segment(
+                        [shifted(prev_pos), shifted(pos)],
+                        Stroke::new(
+                            width * (rect.height() / 300.0).clamp(0.4, 1.2),
+                            Color32::from_rgba_unmultiplied(74, 222, 190, alpha - (band as u8) * 8),
+                        ),
+                    );
+                }
+            }
+            prev = Some(pos);
+            x += 6.0;
+        }
+    }
+    for i in 0..46_u32 {
+        let fx = banner_rand(4242, i * 3 + 1);
+        let fy = banner_rand(4242, i * 3 + 2);
+        painter.circle_filled(
+            egui::pos2(
+                rect.left() + fx * rect.width(),
+                rect.top() + fy * rect.height() * 0.5,
+            ),
+            1.0 + banner_rand(4242, i * 3 + 3) * 1.3,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+        );
+    }
+    let moon = egui::pos2(
+        rect.right() - rect.width() * 0.16,
+        rect.top() + rect.height() * 0.22,
+    );
+    let moon_r = (rect.height() * 0.11).clamp(7.0, 26.0);
+    painter.circle_filled(
+        moon,
+        moon_r * 1.9,
+        Color32::from_rgba_unmultiplied(226, 240, 255, 12),
+    );
+    painter.circle_filled(
+        moon,
+        moon_r * 1.4,
+        Color32::from_rgba_unmultiplied(226, 240, 255, 20),
+    );
+    painter.circle_filled(moon, moon_r, Color32::from_rgb(232, 242, 252));
+    painter.circle_filled(
+        moon + egui::vec2(-moon_r * 0.3, moon_r * 0.2),
+        moon_r * 0.22,
+        Color32::from_rgba_unmultiplied(190, 208, 226, 160),
+    );
+
+    let horizon = rect.bottom();
+    let mut ridge: Vec<egui::Pos2> = Vec::new();
+    let steps = 16;
+    for step in 0..=steps {
+        let frac = step as f32 / steps as f32;
+        let y = rect.top()
+            + rect.height() * 0.62
+            + (banner_rand(777, step * 5) - 0.5) * rect.height() * 0.14
+            + (frac * 12.0).sin() * rect.height() * 0.035;
+        ridge.push(egui::pos2(rect.left() + rect.width() * frac, y));
+    }
+    fill_heightfield(painter, &ridge, horizon, Color32::from_rgb(14, 36, 58));
+
+    let ground_y = rect.top() + rect.height() * 0.82;
+    painter.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left(), ground_y),
+            egui::pos2(rect.right(), horizon),
+        ),
+        0,
+        Color32::from_rgb(196, 216, 228),
+    );
+    for i in 0..34_u32 {
+        let fx = banner_rand(99, i * 2 + 1);
+        let fy = banner_rand(99, i * 2 + 2);
+        painter.circle_filled(
+            egui::pos2(
+                rect.left() + fx * rect.width(),
+                ground_y + fy * (horizon - ground_y),
+            ),
+            1.3,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+        );
+    }
+
+    let mut x = rect.left() + rect.width() * 0.03;
+    let mut idx = 0_u32;
+    while x < rect.right() - 8.0 {
+        let h = rect.height() * (0.26 + banner_rand(31, idx * 4) * 0.16);
+        let w = h * 0.55;
+        draw_pine_tree(
+            painter,
+            egui::pos2(x, horizon - rect.height() * 0.04),
+            h,
+            w,
+            Color32::from_rgb(10, 42, 38),
+        );
+        x += w * 1.35 + 6.0;
+        idx += 1;
+    }
+
+    if with_cabin {
+        let cw = rect.width() * 0.16;
+        let ch = rect.height() * 0.20;
+        let cx0 = rect.left() + rect.width() * 0.62;
+        let cy0 = horizon - ch;
+        painter.rect_filled(
+            egui::Rect::from_min_size(egui::pos2(cx0, cy0), egui::vec2(cw, ch)),
+            2,
+            Color32::from_rgb(52, 32, 22),
+        );
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(cx0 - cw * 0.14, cy0 + 2.0),
+                egui::pos2(cx0 + cw * 0.5, cy0 - ch * 0.52),
+                egui::pos2(cx0 + cw * 1.14, cy0 + 2.0),
+            ],
+            Color32::from_rgb(238, 246, 252),
+            Stroke::NONE,
+        ));
+        for (wx, wy) in [(0.18_f32, 0.32_f32), (0.62, 0.32), (0.40, 0.62)] {
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(cx0 + cw * wx, cy0 + ch * wy),
+                    egui::vec2(cw * 0.16, ch * 0.22),
+                ),
+                1,
+                Color32::from_rgb(255, 196, 96),
+            );
+        }
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(cx0 + cw * 0.42, cy0 + ch * 0.55),
+                egui::vec2(cw * 0.16, ch * 0.45),
+            ),
+            1,
+            Color32::from_rgb(30, 20, 14),
+        );
+    }
+}
+
+pub const AURORA_ONBOARDING_BYTES: &[u8] =
+    include_bytes!("../../assets/backgrounds/aurora-onboarding.jpg");
+pub const AURORA_HERO_BYTES: &[u8] = include_bytes!("../../assets/backgrounds/aurora-hero.jpg");
+pub const THEME_EMBLEM_BYTES: [(&str, &[u8]); 14] = [
+    (
+        "theme-emblem-aether",
+        include_bytes!("../../assets/brand/themes/app/aether.png"),
+    ),
+    (
+        "theme-emblem-monochrome",
+        include_bytes!("../../assets/brand/themes/app/monochrome.png"),
+    ),
+    (
+        "theme-emblem-obsidian",
+        include_bytes!("../../assets/brand/themes/app/obsidian.png"),
+    ),
+    (
+        "theme-emblem-gloss",
+        include_bytes!("../../assets/brand/themes/app/gloss.png"),
+    ),
+    (
+        "theme-emblem-aurora",
+        include_bytes!("../../assets/brand/themes/app/aurora.png"),
+    ),
+    (
+        "theme-emblem-emerald",
+        include_bytes!("../../assets/brand/themes/app/emerald.png"),
+    ),
+    (
+        "theme-emblem-nord",
+        include_bytes!("../../assets/brand/themes/app/nord.png"),
+    ),
+    (
+        "theme-emblem-crimson",
+        include_bytes!("../../assets/brand/themes/app/crimson.png"),
+    ),
+    (
+        "theme-emblem-halloween",
+        include_bytes!("../../assets/brand/themes/app/halloween.png"),
+    ),
+    (
+        "theme-emblem-christmas",
+        include_bytes!("../../assets/brand/themes/app/christmas.png"),
+    ),
+    (
+        "theme-emblem-softpink",
+        include_bytes!("../../assets/brand/themes/app/softpink.png"),
+    ),
+    (
+        "theme-emblem-softbrown",
+        include_bytes!("../../assets/brand/themes/app/softbrown.png"),
+    ),
+    (
+        "theme-emblem-paperlight",
+        include_bytes!("../../assets/brand/themes/app/paperlight.png"),
+    ),
+    (
+        "theme-emblem-frostlight",
+        include_bytes!("../../assets/brand/themes/app/frostlight.png"),
+    ),
+];
+pub const BANNER_PINE_BYTES: &[u8] = include_bytes!("../../assets/banners/pine.jpg");
+pub const BANNER_AURORA_BYTES: &[u8] = include_bytes!("../../assets/banners/aurora.jpg");
+pub const BANNER_EMBER_BYTES: &[u8] = include_bytes!("../../assets/banners/ember.jpg");
+pub const BANNER_DEEPSEA_BYTES: &[u8] = include_bytes!("../../assets/banners/deepsea.jpg");
+pub const BANNER_SAKURA_BYTES: &[u8] = include_bytes!("../../assets/banners/sakura.jpg");
+pub const BANNER_GOLDNIGHT_BYTES: &[u8] = include_bytes!("../../assets/banners/goldnight.jpg");
+
+pub fn theme_emblem_texture(
+    ctx: &egui::Context,
+    theme: crate::config::ThemeKind,
+) -> Option<egui::TextureHandle> {
+    let index = crate::config::ThemeKind::all()
+        .iter()
+        .position(|candidate| *candidate == theme)?;
+    let (name, bytes) = THEME_EMBLEM_BYTES[index];
+    let active_id = egui::Id::new("active-theme-emblem-name");
+    let prev = ctx.data(|data| data.get_temp::<&'static str>(active_id));
+    if prev != Some(name) {
+        ctx.data_mut(|data| {
+            for &(candidate_name, _) in &THEME_EMBLEM_BYTES {
+                if candidate_name != name {
+                    data.remove::<egui::TextureHandle>(egui::Id::new(candidate_name));
+                }
+            }
+            data.insert_temp(active_id, name);
+        });
+    }
+    aurora_texture_capped(ctx, name, bytes, 96)
+}
+
+pub fn theme_emblem_preview(
+    ctx: &egui::Context,
+    theme: crate::config::ThemeKind,
+) -> Option<(egui::TextureHandle, egui::Rect)> {
+    let index = crate::config::ThemeKind::all()
+        .iter()
+        .position(|candidate| *candidate == theme)?;
+    let atlas_id = egui::Id::new("theme-emblem-atlas");
+    let tex =
+        if let Some(existing) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(atlas_id)) {
+            existing
+        } else {
+            const TILE: usize = 64;
+            const COLS: usize = 4;
+            const ATLAS_W: usize = TILE * COLS;
+            const ATLAS_H: usize = TILE * COLS;
+            let mut pixels = vec![0u8; ATLAS_W * ATLAS_H * 4];
+            for (idx, &(_, bytes)) in THEME_EMBLEM_BYTES.iter().enumerate() {
+                let Ok(img) = image::load_from_memory(bytes) else {
+                    continue;
+                };
+                let resized = img
+                    .resize_exact(
+                        (TILE - 2) as u32,
+                        (TILE - 2) as u32,
+                        image::imageops::FilterType::Triangle,
+                    )
+                    .to_rgba8();
+                let col = idx % COLS;
+                let row = idx / COLS;
+                let base_x = col * TILE + 1;
+                let base_y = row * TILE + 1;
+                let src_raw = resized.as_raw();
+                let row_bytes = (TILE - 2) * 4;
+                for y in 0..(TILE - 2) {
+                    let src_start = y * row_bytes;
+                    let dst_start = ((base_y + y) * ATLAS_W + base_x) * 4;
+                    pixels[dst_start..dst_start + row_bytes]
+                        .copy_from_slice(&src_raw[src_start..src_start + row_bytes]);
+                }
+            }
+            let cimg = egui::ColorImage::from_rgba_unmultiplied([ATLAS_W, ATLAS_H], &pixels);
+            let handle = ctx.load_texture("theme-emblem-atlas", cimg, egui::TextureOptions::LINEAR);
+            ctx.data_mut(|data| data.insert_temp(atlas_id, handle.clone()));
+            handle
+        };
+    let col = (index % 4) as f32;
+    let row = (index / 4) as f32;
+    let u0 = (col * 64.0 + 1.0) / 256.0;
+    let v0 = (row * 64.0 + 1.0) / 256.0;
+    let u1 = (col * 64.0 + 63.0) / 256.0;
+    let v1 = (row * 64.0 + 63.0) / 256.0;
+    Some((
+        tex,
+        egui::Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
+    ))
+}
+
+pub fn release_theme_emblem_atlas(ctx: &egui::Context) {
+    ctx.data_mut(|data| {
+        data.remove::<egui::TextureHandle>(egui::Id::new("theme-emblem-atlas"));
+    });
+}
+
+pub fn release_inactive_surface_textures(ctx: &egui::Context, keep_hero: bool, keep_banners: bool) {
+    if keep_hero && keep_banners {
+        return;
+    }
+    ctx.data_mut(|data| {
+        if !keep_hero {
+            data.remove::<egui::TextureHandle>(egui::Id::new("aurora-hero"));
+        }
+        if !keep_banners {
+            for name in [
+                "banner-pine",
+                "banner-aurora",
+                "banner-ember",
+                "banner-deepsea",
+                "banner-sakura",
+                "banner-goldnight",
+            ] {
+                data.remove::<egui::TextureHandle>(egui::Id::new(name));
+            }
+        }
+    });
+}
+
+pub fn aurora_texture(
+    ctx: &egui::Context,
+    name: &'static str,
+    bytes: &'static [u8],
+) -> Option<egui::TextureHandle> {
+    aurora_texture_capped(ctx, name, bytes, 1280)
+}
+
+pub fn aurora_texture_capped(
+    ctx: &egui::Context,
+    name: &'static str,
+    bytes: &'static [u8],
+    max_dim: u32,
+) -> Option<egui::TextureHandle> {
+    let id = egui::Id::new(name);
+    if let Some(tex) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let img = image::load_from_memory(bytes).ok()?;
+    let thumb = img.thumbnail(max_dim, max_dim);
+    let rgba = thumb.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let cimg = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+    let tex = ctx.load_texture(name, cimg, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|data| data.insert_temp(id, tex.clone()));
+    Some(tex)
+}
+
+pub fn draw_cover_image(painter: &egui::Painter, rect: egui::Rect, tex: &egui::TextureHandle) {
+    draw_cover_image_shifted(painter, rect, tex, 0.5, 0.5);
+}
+
+pub fn cover_uv(
+    tex: &egui::TextureHandle,
+    rect: egui::Rect,
+    shift_x: f32,
+    shift_y: f32,
+) -> egui::Rect {
+    let tex_size = tex.size();
+    let tex_aspect = tex_size[0].max(1) as f32 / tex_size[1].max(1) as f32;
+    let rect_aspect = rect.width() / rect.height().max(1.0);
+    if rect_aspect > tex_aspect {
+        let visible_h = tex_aspect / rect_aspect;
+        let top = (1.0 - visible_h) * shift_y.clamp(0.0, 1.0);
+        egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + visible_h))
+    } else {
+        let visible_w = rect_aspect / tex_aspect;
+        let left = (1.0 - visible_w) * shift_x.clamp(0.0, 1.0);
+        egui::Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(left + visible_w, 1.0))
+    }
+}
+
+pub fn draw_cover_image_shifted(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    tex: &egui::TextureHandle,
+    shift_x: f32,
+    shift_y: f32,
+) {
+    let uv = cover_uv(tex, rect, shift_x, shift_y);
+    painter.image(tex.id(), rect, uv, Color32::WHITE);
+}
+
+pub fn draw_rounded_cover_image(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    tex: &egui::TextureHandle,
+    shift_x: f32,
+    shift_y: f32,
+    corner: CornerRadius,
+) {
+    let uv = cover_uv(tex, rect, shift_x, shift_y);
+    let shape =
+        egui::epaint::RectShape::filled(rect, corner, Color32::WHITE).with_texture(tex.id(), uv);
+    painter.add(shape);
+}
+
+pub fn draw_feathered_image(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    tex: &egui::TextureHandle,
+    shift_x: f32,
+    shift_y: f32,
+    alpha: impl Fn(f32, f32) -> f32,
+) {
+    let (cols, rows) = (28_usize, 14_usize);
+    if rect.width() < 2.0 || rect.height() < 2.0 {
+        return;
+    }
+    let uv = cover_uv(tex, rect, shift_x, shift_y);
+    let mut mesh = egui::Mesh::with_texture(tex.id());
+    for iy in 0..=rows {
+        let v = iy as f32 / rows as f32;
+        for ix in 0..=cols {
+            let u = ix as f32 / cols as f32;
+            let a = (alpha(u, v).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let pos = egui::pos2(
+                rect.left() + rect.width() * u,
+                rect.top() + rect.height() * v,
+            );
+            let tex_uv = egui::pos2(uv.left() + uv.width() * u, uv.top() + uv.height() * v);
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: tex_uv,
+                color: Color32::from_white_alpha(a),
+            });
+        }
+    }
+    let stride = cols + 1;
+    for iy in 0..rows {
+        for ix in 0..cols {
+            let i0 = (iy * stride + ix) as u32;
+            let i1 = i0 + 1;
+            let i2 = i0 + stride as u32;
+            let i3 = i2 + 1;
+            mesh.indices.extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+pub fn draw_snowfall(painter: &egui::Painter, rect: egui::Rect, ctx: &egui::Context) {
+    if rect.width() < 200.0 || rect.height() < 160.0 {
+        return;
+    }
+    if !ctx.input(|i| i.focused) {
+        return;
+    }
+    let t = ctx.input(|i| i.time) as f32;
+    ctx.request_repaint_after(std::time::Duration::from_millis(120));
+    let color = Color32::from_rgba_unmultiplied(255, 255, 255, 110);
+    for i in 0..70_u32 {
+        let seed = (i.wrapping_mul(2654435761)) % 10000;
+        let fx = seed as f32 / 10000.0;
+        let fy = ((seed.wrapping_mul(40503) % 10000) as f32) / 10000.0;
+        let speed = 14.0 + (seed % 28) as f32;
+        let mut y = fy * rect.height() + t * speed;
+        y %= rect.height();
+        let sway = ((t * 0.7) + i as f32).sin() * 6.0;
+        let x = (fx * rect.width() + sway).rem_euclid(rect.width());
+        let radius = 1.0 + ((seed % 3) as f32) * 0.55;
+        painter.circle_filled(egui::pos2(rect.left() + x, rect.top() + y), radius, color);
     }
 }
 
@@ -1008,19 +1976,6 @@ pub fn draw_halloween_sidebar_artwork(painter: &egui::Painter, rect: egui::Rect)
     );
 }
 
-pub fn draw_instance_banner_fallback(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    name: &str,
-    loader: &str,
-) {
-    let p_theme = Color32::from_rgb(22, 24, 32);
-    painter.rect_filled(rect, CornerRadius::ZERO, p_theme);
-    let icon_size = (rect.height() * 0.60).clamp(24.0, 42.0);
-    let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(icon_size, icon_size));
-    draw_instance_thumbnail(painter, icon_rect, name, loader, false);
-}
-
 pub fn badge(ui: &mut egui::Ui, text: &str) {
     let p = crate::ui::theme::palette(ui.ctx());
     let corner = CornerRadius::same(metrics::PILL_RADIUS);
@@ -1182,7 +2137,7 @@ pub fn hover_card_frame(
     let border_color = if crate::ui::theme::is_studio(ui.ctx()) {
         p.border.lerp_to_gamma(p.accent, fade * 0.28)
     } else {
-        p.border
+        card_border(ui.ctx(), p)
     };
 
     let corner = CornerRadius::same(crate::ui::theme::card_radius(ui.ctx()));
@@ -1218,7 +2173,7 @@ pub fn compact_hover_card_frame(
         .animate_bool_with_time(id.with("hover"), hovered, 0.15);
     let p = crate::ui::theme::palette(ui.ctx());
     let fill = p.elevated.lerp_to_gamma(p.elevated2, fade);
-    let border_color = p.border;
+    let border_color = card_border(ui.ctx(), p);
 
     let corner = CornerRadius::same(crate::ui::theme::card_radius(ui.ctx()));
     let frame_resp = egui::Frame::new()
@@ -1243,6 +2198,7 @@ pub fn compact_hover_card_frame(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Primary,
+    Accent,
     Secondary,
     Ghost,
     Danger,
@@ -1279,6 +2235,13 @@ pub fn button_with_corner(
             p.accent.lerp_to_gamma(p.accent_text, 0.14),
             p.accent_text,
             p.accent,
+        ),
+        Tone::Accent => (
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 34),
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 66),
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 92),
+            p.accent,
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 135),
         ),
         Tone::Secondary => (
             p.elevated2,
@@ -1324,14 +2287,19 @@ pub fn button_with_corner(
             widget.corner_radius = corner;
             widget.expansion = 0.0;
         }
-        ui.add(
-            egui::Button::new(RichText::new(text).size(type_scale::BODY).color(foreground))
-                .wrap_mode(egui::TextWrapMode::Extend)
-                .min_size(size)
-                .fill(normal)
-                .corner_radius(corner),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        let response = ui
+            .add(
+                egui::Button::new(RichText::new(text).size(type_scale::BODY).color(foreground))
+                    .wrap_mode(egui::TextWrapMode::Extend)
+                    .min_size(size)
+                    .fill(normal)
+                    .corner_radius(corner),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if tone == Tone::Primary {
+            primary_gloss(ui.painter(), response.rect);
+        }
+        response
     })
     .inner
 }
@@ -1352,11 +2320,7 @@ pub fn square_button_sized(
     tone: Tone,
     size: egui::Vec2,
 ) -> egui::Response {
-    let corner = if crate::ui::theme::is_studio(ui.ctx()) {
-        CornerRadius::same(crate::ui::theme::control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let corner = crate::ui::theme::control_corner(ui.ctx());
     button_with_corner(ui, text, tone, size, corner)
 }
 
@@ -1414,6 +2378,49 @@ pub fn secondary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     button(ui, text, Tone::Danger)
+}
+
+pub fn menu_item_button(ui: &mut egui::Ui, text: &str, danger: bool) -> egui::Response {
+    let p = crate::ui::theme::palette(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(196.0, 32.0), egui::Sense::click());
+    if resp.is_pointer_button_down_on() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(6), p.elevated2);
+    } else if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(6), p.hover);
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let color = if danger {
+        p.danger
+    } else if resp.hovered() {
+        p.text
+    } else {
+        p.text2
+    };
+    ui.painter().text(
+        egui::pos2(rect.left() + 10.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(12.5),
+        color,
+    );
+    resp
+}
+
+pub fn styled_menu(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let p = crate::ui::theme::palette(ui.ctx());
+    egui::Frame::new()
+        .fill(p.elevated)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            ui.set_min_width(200.0);
+            add(ui);
+        });
 }
 
 pub fn sized_danger_button(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
@@ -1521,12 +2528,63 @@ pub fn sized_action_button(
     )
 }
 
+pub const AVATAR_CAT_BYTES: &[u8] = include_bytes!("../../assets/avatars/cat.png");
+pub const AVATAR_BUNNY_BYTES: &[u8] = include_bytes!("../../assets/avatars/bunny.png");
+pub const AVATAR_FOX_BYTES: &[u8] = include_bytes!("../../assets/avatars/fox.png");
+pub const AVATAR_OWL_BYTES: &[u8] = include_bytes!("../../assets/avatars/owl.png");
+pub const AVATAR_BEAR_BYTES: &[u8] = include_bytes!("../../assets/avatars/bear.png");
+pub const AVATAR_PENGUIN_BYTES: &[u8] = include_bytes!("../../assets/avatars/penguin.png");
+
+pub fn species_avatar_texture(ctx: &egui::Context, species: &str) -> Option<egui::TextureHandle> {
+    let (name, bytes): (&'static str, &'static [u8]) = match species {
+        "cat" => ("avatar-cat", AVATAR_CAT_BYTES),
+        "bunny" => ("avatar-bunny", AVATAR_BUNNY_BYTES),
+        "fox" => ("avatar-fox", AVATAR_FOX_BYTES),
+        "owl" => ("avatar-owl", AVATAR_OWL_BYTES),
+        "bear" => ("avatar-bear", AVATAR_BEAR_BYTES),
+        "penguin" => ("avatar-penguin", AVATAR_PENGUIN_BYTES),
+        _ => return None,
+    };
+    aurora_texture_capped(ctx, name, bytes, 160)
+}
+
 pub fn draw_cute_avatar(
     painter: &egui::Painter,
     rect: egui::Rect,
     username: &str,
     is_microsoft: bool,
 ) {
+    let species = crate::ui::tour::active_companion(username, None).species;
+    if let Some(tex) = species_avatar_texture(painter.ctx(), species) {
+        painter.image(
+            tex.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        if is_microsoft {
+            let badge_r = (rect.width().min(rect.height()) * 0.44 * 0.30).clamp(2.5, 7.0);
+            let badge_pos = rect.center()
+                + egui::vec2(
+                    rect.width().min(rect.height()) * 0.44 * 0.65,
+                    -rect.width().min(rect.height()) * 0.44 * 0.65,
+                );
+            painter.circle_filled(badge_pos, badge_r, Color32::from_rgb(255, 204, 0));
+            painter.circle_stroke(
+                badge_pos,
+                badge_r,
+                Stroke::new(1.0_f32, Color32::from_rgb(180, 140, 0)),
+            );
+            painter.text(
+                badge_pos,
+                egui::Align2::CENTER_CENTER,
+                "★",
+                egui::FontId::proportional((badge_r * 1.3).max(4.0)),
+                Color32::from_rgb(60, 45, 0),
+            );
+        }
+        return;
+    }
     let center = rect.center();
     let size = rect.width().min(rect.height());
     let r = size * 0.44;
@@ -1625,6 +2683,13 @@ pub fn draw_cute_avatar(
         Stroke::new(1.2_f32, Color32::from_rgb(60, 45, 55)),
     );
 
+    draw_seasonal_accessory(
+        painter,
+        center,
+        r,
+        crate::ui::tour::seasonal_accessory_key_today(),
+    );
+
     if is_microsoft {
         let badge_r = (r * 0.30).clamp(2.5, 7.0);
         let badge_pos = center + egui::vec2(r * 0.65, -r * 0.65);
@@ -1642,6 +2707,266 @@ pub fn draw_cute_avatar(
             Color32::from_rgb(60, 45, 0),
         );
     }
+}
+
+pub fn draw_seasonal_accessory(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    r: f32,
+    holiday_key: Option<&str>,
+) {
+    match holiday_key {
+        Some("christmas") => {
+            let dome_top = center.y - r * 1.12;
+            let dome = egui::pos2(center.x, center.y - r * 0.38);
+            painter.circle_filled(dome, r * 0.74, Color32::from_rgb(56, 160, 220));
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(center.x - r * 0.74, dome_top + r * 0.52),
+                    egui::pos2(center.x + r * 0.74, center.y - r * 0.30),
+                ),
+                CornerRadius::same(3),
+                Color32::from_rgb(186, 230, 253),
+            );
+            painter.circle_filled(
+                egui::pos2(center.x, dome_top + r * 0.06),
+                r * 0.20,
+                Color32::WHITE,
+            );
+            for offset in [-0.34_f32, 0.05, 0.40] {
+                painter.circle_filled(
+                    egui::pos2(center.x + r * offset, center.y - r * 0.62),
+                    (r * 0.07).max(1.2),
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 210),
+                );
+            }
+        }
+        Some("new_year") => {
+            let tip = egui::pos2(center.x + r * 0.25, center.y - r * 1.35);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(center.x - r * 0.55, center.y - r * 0.5),
+                    egui::pos2(center.x + r * 0.55, center.y - r * 0.5),
+                    tip,
+                ],
+                Color32::from_rgb(245, 196, 81),
+                egui::Stroke::NONE,
+            ));
+            painter.circle_filled(tip, r * 0.17, Color32::from_rgb(214, 48, 49));
+        }
+        Some("halloween") => {
+            painter.circle_filled(
+                egui::pos2(center.x, center.y - r * 0.72),
+                r * 0.55,
+                Color32::from_rgb(234, 88, 12),
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(center.x - r * 0.12, center.y - r * 1.42),
+                    egui::pos2(center.x + r * 0.12, center.y - r * 1.12),
+                ),
+                CornerRadius::same(2),
+                Color32::from_rgb(22, 101, 52),
+            );
+        }
+        _ => {}
+    }
+}
+
+pub fn draw_companion_avatar(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    species: &str,
+    accent: Color32,
+    holiday_key: Option<&str>,
+) {
+    if let Some(tex) = species_avatar_texture(painter.ctx(), species) {
+        let _ = (accent, holiday_key);
+        painter.image(
+            tex.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        return;
+    }
+    let center = rect.center();
+    let size = rect.width().min(rect.height());
+    let r = size * 0.42;
+    let bg = accent.lerp_to_gamma(Color32::WHITE, 0.45);
+    let cream = Color32::from_rgb(255, 248, 235);
+
+    match species {
+        "cat" | "fox" => {
+            let ear_dx = r * 0.58;
+            let ear_y = center.y - r * 0.78;
+            let ear_h = r * 0.52;
+            for side in [-1.0_f32, 1.0] {
+                let base_x = center.x + side * ear_dx;
+                let tip_x = center.x + side * ear_dx * 1.06;
+                painter.add(egui::Shape::convex_polygon(
+                    vec![
+                        egui::pos2(base_x - r * 0.26, ear_y + r * 0.3),
+                        egui::pos2(base_x + r * 0.26, ear_y + r * 0.3),
+                        egui::pos2(tip_x, ear_y - ear_h),
+                    ],
+                    bg,
+                    egui::Stroke::NONE,
+                ));
+                painter.add(egui::Shape::convex_polygon(
+                    vec![
+                        egui::pos2(base_x - r * 0.13, ear_y + r * 0.22),
+                        egui::pos2(base_x + r * 0.13, ear_y + r * 0.22),
+                        egui::pos2(tip_x, ear_y - ear_h * 0.55),
+                    ],
+                    Color32::from_rgba_unmultiplied(255, 150, 170, 210),
+                    egui::Stroke::NONE,
+                ));
+            }
+        }
+        "bunny" => {
+            for side in [-1.0_f32, 1.0] {
+                let x = center.x + side * r * 0.4;
+                painter.circle_filled(egui::pos2(x, center.y - r * 1.05), r * 0.2, bg);
+                painter.circle_filled(egui::pos2(x, center.y - r * 0.78), r * 0.22, bg);
+                painter.circle_filled(
+                    egui::pos2(x, center.y - r * 0.9),
+                    r * 0.1,
+                    Color32::from_rgba_unmultiplied(255, 150, 170, 210),
+                );
+            }
+        }
+        "bear" => {
+            for side in [-1.0_f32, 1.0] {
+                let ear = center + egui::vec2(side * r * 0.62, -r * 0.66);
+                painter.circle_filled(ear, r * 0.3, bg);
+                painter.circle_filled(
+                    ear,
+                    r * 0.15,
+                    Color32::from_rgba_unmultiplied(255, 150, 170, 200),
+                );
+            }
+        }
+        "owl" => {
+            for side in [-1.0_f32, 1.0] {
+                let base_x = center.x + side * r * 0.55;
+                painter.add(egui::Shape::convex_polygon(
+                    vec![
+                        egui::pos2(base_x - r * 0.2, center.y - r * 0.6),
+                        egui::pos2(base_x + r * 0.2, center.y - r * 0.6),
+                        egui::pos2(base_x, center.y - r * 1.0),
+                    ],
+                    bg,
+                    egui::Stroke::NONE,
+                ));
+            }
+        }
+        "axolotl" => {
+            for side in [-1.0_f32, 1.0] {
+                for row in 0..3 {
+                    let y = center.y - r * 0.25 + row as f32 * r * 0.28;
+                    painter.line_segment(
+                        [
+                            egui::pos2(center.x + side * r * 0.85, y),
+                            egui::pos2(center.x + side * r * 1.25, y - r * 0.12),
+                        ],
+                        Stroke::new(2.2_f32, Color32::from_rgb(245, 130, 170)),
+                    );
+                }
+            }
+        }
+        _ => {}
+    }
+
+    painter.circle_filled(center, r, bg);
+    painter.circle_stroke(
+        center,
+        r,
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 45)),
+    );
+
+    if species == "penguin" || species == "owl" {
+        painter.circle_filled(center + egui::vec2(0.0, r * 0.22), r * 0.62, cream);
+    }
+    if species == "fox" {
+        painter.circle_filled(center + egui::vec2(0.0, r * 0.42), r * 0.4, cream);
+    }
+
+    let eye_dx = r * 0.34;
+    let eye_y = center.y - r * 0.04;
+    let eye_r = (r * 0.15).max(1.8);
+    let eye_color = Color32::from_rgb(28, 30, 42);
+    for side in [-1.0_f32, 1.0] {
+        let eye = egui::pos2(center.x + side * eye_dx, eye_y);
+        painter.circle_filled(eye, eye_r, eye_color);
+        painter.circle_filled(
+            eye + egui::vec2(eye_r * 0.3, -eye_r * 0.3),
+            (eye_r * 0.36).max(1.0),
+            Color32::WHITE,
+        );
+    }
+    if species == "owl" {
+        for side in [-1.0_f32, 1.0] {
+            painter.circle_stroke(
+                egui::pos2(center.x + side * eye_dx, eye_y),
+                eye_r * 1.7,
+                Stroke::new(1.2_f32, accent),
+            );
+        }
+    }
+    let blush_r = (r * 0.16).max(1.5);
+    for side in [-1.0_f32, 1.0] {
+        painter.circle_filled(
+            egui::pos2(center.x + side * eye_dx * 1.3, eye_y + eye_r * 1.5),
+            blush_r,
+            Color32::from_rgba_unmultiplied(255, 120, 150, 140),
+        );
+    }
+    match species {
+        "penguin" | "owl" => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(center.x - r * 0.14, center.y + r * 0.18),
+                    egui::pos2(center.x + r * 0.14, center.y + r * 0.18),
+                    egui::pos2(center.x, center.y + r * 0.34),
+                ],
+                Color32::from_rgb(245, 158, 11),
+                egui::Stroke::NONE,
+            ));
+        }
+        "fox" => {
+            painter.circle_filled(
+                egui::pos2(center.x, center.y + r * 0.3),
+                (r * 0.09).max(1.2),
+                Color32::from_rgb(40, 36, 40),
+            );
+        }
+        _ => {
+            painter.circle_filled(
+                egui::pos2(center.x, center.y + r * 0.14),
+                (r * 0.08).max(1.0),
+                Color32::from_rgb(240, 100, 130),
+            );
+            let mouth_y = center.y + r * 0.27;
+            let mouth_w = (r * 0.15).max(1.5);
+            painter.line_segment(
+                [
+                    egui::pos2(center.x - mouth_w, mouth_y),
+                    egui::pos2(center.x, mouth_y + r * 0.08),
+                ],
+                Stroke::new(1.2_f32, Color32::from_rgb(60, 45, 55)),
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(center.x, mouth_y + r * 0.08),
+                    egui::pos2(center.x + mouth_w, mouth_y),
+                ],
+                Stroke::new(1.2_f32, Color32::from_rgb(60, 45, 55)),
+            );
+        }
+    }
+
+    draw_seasonal_accessory(painter, center, r, holiday_key);
 }
 
 static AVATAR_DECODED: Mutex<Option<HashMap<String, egui::ColorImage>>> = Mutex::new(None);
@@ -2581,16 +3906,16 @@ pub fn open_folder_split_button(
                         "OPEN IN FILE MANAGER",
                     ));
                     for (entry_label, sub) in [
-                        ("📁 Instance folder", None),
-                        ("🧩 mods/", Some("mods")),
-                        ("🎨 resourcepacks/", Some("resourcepacks")),
-                        ("✨ shaderpacks/", Some("shaderpacks")),
-                        ("🌍 saves/ (Worlds)", Some("saves")),
-                        ("⚙ config/", Some("config")),
-                        ("📄 logs/", Some("logs")),
-                        ("🖼 screenshots/", Some("screenshots")),
+                        ("Instance folder", None),
+                        ("mods/", Some("mods")),
+                        ("resourcepacks/", Some("resourcepacks")),
+                        ("shaderpacks/", Some("shaderpacks")),
+                        ("saves/ (Worlds)", Some("saves")),
+                        ("config/", Some("config")),
+                        ("logs/", Some("logs")),
+                        ("screenshots/", Some("screenshots")),
                     ] {
-                        if ui.button(entry_label).clicked() {
+                        if menu_item_button(ui, entry_label, false).clicked() {
                             if let Err(err) = open_instance_subfolder(game_dir, sub) {
                                 error_msg = Some(format!("Could not open folder: {err}"));
                             }
@@ -3079,5 +4404,26 @@ mod tests {
                 });
             },
         );
+    }
+
+    #[test]
+    fn theme_emblem_preview_atlas_covers_all_themes_and_releases() {
+        let ctx = egui::Context::default();
+        let themes = crate::config::ThemeKind::all();
+        assert_eq!(themes.len(), 14);
+        for theme in themes {
+            let (tex, uv) = theme_emblem_preview(&ctx, theme).unwrap();
+            assert_eq!(tex.size(), [256, 256]);
+            assert!(uv.min.x >= 0.0 && uv.max.x <= 1.0);
+            assert!(uv.min.y >= 0.0 && uv.max.y <= 1.0);
+            assert!(uv.width() > 0.2 && uv.height() > 0.2);
+        }
+        assert!(ctx
+            .data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new("theme-emblem-atlas")))
+            .is_some());
+        release_theme_emblem_atlas(&ctx);
+        assert!(ctx
+            .data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new("theme-emblem-atlas")))
+            .is_none());
     }
 }

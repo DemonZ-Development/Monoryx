@@ -111,6 +111,7 @@ pub fn list_system_fonts() -> &'static [SystemFontEntry] {
 
 fn discover_system_fonts() -> Vec<SystemFontEntry> {
     let mut by_family: HashMap<String, (u8, SystemFontEntry)> = HashMap::new();
+    let mut scratch = Vec::new();
     for path in collect_system_font_paths() {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
@@ -119,7 +120,7 @@ fn discover_system_fonts() -> Vec<SystemFontEntry> {
         if is_symbol_font(&lower_stem) {
             continue;
         }
-        let (family, weight_rank) = read_sfnt_family(&path)
+        let (family, weight_rank) = read_sfnt_family(&path, &mut scratch)
             .unwrap_or_else(|| (prettify_stem(stem), stem_style_rank(&lower_stem)));
         let trimmed = family.trim();
         if trimmed.is_empty() || is_symbol_font(&trimmed.to_ascii_lowercase()) {
@@ -263,7 +264,7 @@ fn scan_font_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn read_sfnt_family(path: &Path) -> Option<(String, u8)> {
+fn read_sfnt_family(path: &Path, scratch: &mut Vec<u8>) -> Option<(String, u8)> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let mut header = [0u8; 12];
@@ -276,11 +277,12 @@ fn read_sfnt_family(path: &Path) -> Option<(String, u8)> {
     if num_tables == 0 || num_tables > 128 {
         return None;
     }
-    let mut table_dir = vec![0u8; num_tables * 16];
-    file.read_exact(&mut table_dir).ok()?;
+    let mut table_dir = [0u8; 128 * 16];
+    let dir_bytes = &mut table_dir[..num_tables * 16];
+    file.read_exact(dir_bytes).ok()?;
     let mut name_offset = None;
     let mut name_len = 0usize;
-    for chunk in table_dir.as_chunks::<16>().0 {
+    for chunk in dir_bytes.as_chunks::<16>().0 {
         if &chunk[0..4] == b"name" {
             name_offset =
                 Some(u32::from_be_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]) as u64);
@@ -293,9 +295,9 @@ fn read_sfnt_family(path: &Path) -> Option<(String, u8)> {
         return None;
     }
     file.seek(SeekFrom::Start(offset)).ok()?;
-    let mut buf = vec![0u8; name_len];
-    file.read_exact(&mut buf).ok()?;
-    parse_sfnt_name_table(&buf)
+    scratch.resize(name_len, 0);
+    file.read_exact(scratch).ok()?;
+    parse_sfnt_name_table(scratch)
 }
 
 fn parse_sfnt_name_table(buf: &[u8]) -> Option<(String, u8)> {

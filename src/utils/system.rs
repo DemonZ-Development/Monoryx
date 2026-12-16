@@ -136,8 +136,32 @@ pub fn trim_process_memory() {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn trim_process_memory() {
+    extern "C" {
+        fn malloc_trim(pad: usize) -> i32;
+    }
+    unsafe {
+        let _ = malloc_trim(0);
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub fn trim_process_memory() {}
+
+#[must_use]
+pub fn process_memory_mb() -> u64 {
+    use sysinfo::{Pid, ProcessesToUpdate, System};
+    let mut system = System::new_with_specifics(
+        sysinfo::RefreshKind::nothing().with_memory(sysinfo::MemoryRefreshKind::everything()),
+    );
+    let pid = Pid::from_u32(std::process::id());
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    system
+        .process(pid)
+        .map(|process| process.memory() / 1024 / 1024)
+        .unwrap_or(0)
+}
 
 #[must_use]
 pub fn total_memory_mb() -> u64 {
@@ -451,6 +475,7 @@ pub fn show_window_for_current_process(show: bool) {
                     ShowWindow(hwnd, SW_SHOW);
                 }
                 SetForegroundWindow(hwnd);
+                crate::ui::icon::reapply_windows_window_icon();
             } else {
                 ShowWindow(hwnd, SW_HIDE);
             }
@@ -499,6 +524,7 @@ pub fn ensure_window_positioned(start_maximized: bool, force_center: bool) {
                     ShowWindow(hwnd, SW_MAXIMIZE);
                 }
                 SetForegroundWindow(hwnd);
+                crate::ui::icon::reapply_windows_window_icon();
             } else {
                 if IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 {
                     ShowWindow(hwnd, SW_RESTORE);

@@ -13,8 +13,10 @@ pub mod metrics {
 
     pub const CARD_RADIUS: u8 = 10;
     pub const STUDIO_CARD_RADIUS: u8 = 14;
+    pub const FROSTED_CARD_RADIUS: u8 = 18;
     pub const CONTROL_RADIUS: u8 = 8;
     pub const STUDIO_CONTROL_RADIUS: u8 = 10;
+    pub const FROSTED_CONTROL_RADIUS: u8 = 14;
     pub const PILL_RADIUS: u8 = 6;
     pub const CARD_MARGIN: i8 = 16;
     pub const COMPACT_CARD_MARGIN: i8 = 12;
@@ -263,6 +265,16 @@ pub fn palette_for(theme: ThemeKind) -> Palette {
             Color32::from_rgb(255, 148, 48),
             Color32::from_rgb(18, 12, 10),
         ),
+        ThemeKind::Christmas => Palette::dark(
+            Color32::from_rgb(8, 18, 34),
+            Color32::from_rgb(13, 30, 52),
+            Color32::from_rgb(19, 43, 68),
+            Color32::from_rgb(33, 64, 92),
+            Color32::from_rgb(26, 58, 88),
+            Color32::from_rgb(56, 189, 248),
+            Color32::from_rgb(125, 211, 252),
+            Color32::from_rgb(6, 24, 40),
+        ),
         ThemeKind::SoftPink => Palette::dark(
             Color32::from_rgb(30, 20, 30),
             Color32::from_rgb(44, 30, 44),
@@ -427,7 +439,9 @@ pub fn current_density(ctx: &egui::Context) -> UiDensity {
 
 #[must_use]
 pub fn card_radius(ctx: &egui::Context) -> u8 {
-    if is_studio(ctx) {
+    if current_theme(ctx) == ThemeKind::Christmas {
+        metrics::FROSTED_CARD_RADIUS
+    } else if is_studio(ctx) {
         metrics::STUDIO_CARD_RADIUS
     } else {
         metrics::CARD_RADIUS
@@ -436,10 +450,21 @@ pub fn card_radius(ctx: &egui::Context) -> u8 {
 
 #[must_use]
 pub fn control_radius(ctx: &egui::Context) -> u8 {
-    if is_studio(ctx) {
+    if current_theme(ctx) == ThemeKind::Christmas {
+        metrics::FROSTED_CONTROL_RADIUS
+    } else if is_studio(ctx) {
         metrics::STUDIO_CONTROL_RADIUS
     } else {
         metrics::CONTROL_RADIUS
+    }
+}
+
+#[must_use]
+pub fn control_corner(ctx: &egui::Context) -> CornerRadius {
+    if is_studio(ctx) || current_theme(ctx) == ThemeKind::Christmas {
+        CornerRadius::same(control_radius(ctx))
+    } else {
+        CornerRadius::ZERO
     }
 }
 
@@ -585,17 +610,29 @@ pub fn apply_appearance(
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, active_fg);
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border);
 
-    let radius = if ui_style == UiStyle::Studio {
+    let radius = if theme == ThemeKind::Christmas {
+        metrics::FROSTED_CONTROL_RADIUS
+    } else if ui_style == UiStyle::Studio {
         metrics::STUDIO_CONTROL_RADIUS
     } else {
         metrics::CONTROL_RADIUS
     };
     let control_radius = CornerRadius::same(radius);
     visuals.window_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.window_corner_radius =
-        CornerRadius::same(if ui_style == UiStyle::Studio { 16 } else { 12 });
-    visuals.menu_corner_radius =
-        CornerRadius::same(if ui_style == UiStyle::Studio { 10 } else { 8 });
+    visuals.window_corner_radius = CornerRadius::same(if theme == ThemeKind::Christmas {
+        20
+    } else if ui_style == UiStyle::Studio {
+        16
+    } else {
+        12
+    });
+    visuals.menu_corner_radius = CornerRadius::same(if theme == ThemeKind::Christmas {
+        14
+    } else if ui_style == UiStyle::Studio {
+        10
+    } else {
+        8
+    });
     visuals.widgets.noninteractive.corner_radius = control_radius;
     visuals.widgets.inactive.corner_radius = control_radius;
     visuals.widgets.hovered.corner_radius = control_radius;
@@ -688,6 +725,7 @@ pub fn encode_share_code(bundle: &ThemeShareBundle) -> String {
         ThemeKind::Nord => "nord",
         ThemeKind::PaperLight => "paper_light",
         ThemeKind::FrostLight => "frost_light",
+        ThemeKind::Christmas => "christmas",
     };
     let style_key = match bundle.ui_style {
         UiStyle::Classic => "classic",
@@ -739,6 +777,7 @@ pub fn decode_share_code(raw: &str) -> Result<ThemeShareBundle, String> {
         "nord" => ThemeKind::Nord,
         "paper_light" => ThemeKind::PaperLight,
         "frost_light" => ThemeKind::FrostLight,
+        "christmas" => ThemeKind::Christmas,
         other => return Err(format!("Unknown theme '{other}' in share code.")),
     };
     let ui_style = match parts[2].to_ascii_lowercase().as_str() {

@@ -1,7 +1,7 @@
 use crate::app::events::Page;
 use crate::app::state::AppState;
 use crate::ui::components::{
-    badge_accent, compact_secondary_button, draw_cute_avatar, primary_button, secondary_button,
+    badge_accent, compact_secondary_button, draw_companion_avatar, primary_button, secondary_button,
 };
 use crate::ui::theme::{card_radius, control_radius, palette, type_scale};
 use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
@@ -20,6 +20,7 @@ pub enum TourAnchor {
 pub struct CompanionInfo {
     pub name: &'static str,
     pub archetype: &'static str,
+    pub species: &'static str,
     pub group_name: &'static str,
     pub group_badge: &'static str,
     pub group_intro: &'static str,
@@ -120,7 +121,7 @@ pub const QUEST_STEPS: [QuestStep; 7] = [
         quest_tag: "QUEST 6 OF 6 · APPEARANCE & PRO TIPS",
         title: "Themes, Fonts & Share Codes",
         objective: "Personalize themes, custom accents, Studio UI, Icon Rail, fonts, and desktop icon.",
-        body: "Pick from 13 dark and light themes (which even tint your MONORYX window and desktop icon), copy or paste MXY1 theme share codes, and tune RAM or Discord presence.",
+        body: "Pick from 14 dark and light themes (which even tint your MONORYX window and desktop icon), copy or paste MXY1 theme share codes, and tune RAM or Discord presence.",
         tip: "Press Ctrl+K for the Command Palette or Ctrl+/ for the full keyboard shortcuts guide.",
     },
 ];
@@ -173,7 +174,7 @@ pub fn is_visible(state: &AppState) -> bool {
 
 #[must_use]
 pub fn is_blur_active(state: &AppState, ctx: &egui::Context) -> bool {
-    if !is_visible(state) {
+    if !is_visible(state) || state.config.boost_mode {
         return false;
     }
     ctx.data(|data| {
@@ -181,6 +182,75 @@ pub fn is_blur_active(state: &AppState, ctx: &egui::Context) -> bool {
             .unwrap_or(false)
     })
 }
+
+pub const COMPANIONS: [CompanionInfo; 6] = [
+        CompanionInfo {
+            name: "Pip",
+            archetype: "Sky Cub",
+            species: "cat",
+            group_name: "Cloud Drifters",
+            group_badge: "★ Cloud Drifters",
+            group_intro: "Cloud Drifters are breezy little sky-buds who adore smooth FPS, lightweight launches, and floating cloud bases. Wherever you soar next, we keep things light as air!",
+            intro_lead: "your breezy Sky Cub buddy! Your name matched us up, and I'd love to give you a quick 6-stop tour of MONORYX.",
+            farewell_lead: "Clear skies and smooth frames ahead,",
+            accent: Color32::from_rgb(140, 185, 245),
+        },
+        CompanionInfo {
+            name: "Mochi",
+            archetype: "Berry Cub",
+            species: "bunny",
+            group_name: "Sweet Paws",
+            group_badge: "🌸 Sweet Paws",
+            group_intro: "Sweet Paws are cozy little cubs who love pretty shaders, tidy modpacks, and warm cottage worlds. Pick a favorite theme and make this launcher feel like home!",
+            intro_lead: "your cozy Berry Cub guide! Your username paired us together, so let me show you around MONORYX in a snap.",
+            farewell_lead: "Stay cozy and have fun out there,",
+            accent: Color32::from_rgb(245, 155, 175),
+        },
+        CompanionInfo {
+            name: "Sprout",
+            archetype: "Moss Cub",
+            species: "fox",
+            group_name: "Leaf Keepers",
+            group_badge: "♦ Leaf Keepers",
+            group_intro: "Leaf Keepers are curious woodland cubs who watch over survival saves, world backups, and lush starter bases. Together we'll keep every world safe and thriving!",
+            intro_lead: "your friendly Moss Cub trail guide! Your name sprouted our little team—come see what MONORYX can do.",
+            farewell_lead: "Happy exploring—your worlds are in safe paws,",
+            accent: Color32::from_rgb(145, 212, 155),
+        },
+        CompanionInfo {
+            name: "Lumi",
+            archetype: "Star Cub",
+            species: "owl",
+            group_name: "Dream Weavers",
+            group_badge: "✨ Dream Weavers",
+            group_intro: "Dream Weavers are starry-eyed night cubs who adore glowing themes, dreamy shaders, and custom mod setups. Let's make your Minecraft sessions look magical!",
+            intro_lead: "your starry-eyed Star Cub guide! Your username sparked our match—let's take a quick stroll through MONORYX.",
+            farewell_lead: "Shine bright out in your worlds,",
+            accent: Color32::from_rgb(198, 155, 232),
+        },
+        CompanionInfo {
+            name: "Kiko",
+            archetype: "Honey Cub",
+            species: "bear",
+            group_name: "Sun Builders",
+            group_badge: "☀ Sun Builders",
+            group_intro: "Sun Builders are cheerful tinkerer cubs who love custom setups, clever redstone, and snappy shortcuts. Let's get your workshop humming in no time!",
+            intro_lead: "your cheerful Honey Cub buddy! Your username picked me as your guide—ready for a super quick tour?",
+            farewell_lead: "Go build something amazing,",
+            accent: Color32::from_rgb(245, 194, 128),
+        },
+        CompanionInfo {
+            name: "Nori",
+            archetype: "Frost Cub",
+            species: "penguin",
+            group_name: "Snow Scouts",
+            group_badge: "❄ Snow Scouts",
+            group_intro: "Snow Scouts are crisp little explorer cubs who keep things fast and cool under pressure—from live server pings to 1-click crash fixes!",
+            intro_lead: "your chill Frost Cub scout! Your username brought us together—let me show you the coolest spots in MONORYX.",
+            farewell_lead: "Stay cool and enjoy the adventure,",
+            accent: Color32::from_rgb(132, 218, 232),
+        },
+];
 
 #[must_use]
 pub fn companion_for_username(username: &str) -> CompanionInfo {
@@ -193,69 +263,112 @@ pub fn companion_for_username(username: &str) -> CompanionInfo {
     let hash = effective
         .bytes()
         .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
-    const COMPANIONS: [CompanionInfo; 6] = [
-        CompanionInfo {
-            name: "Pip",
-            archetype: "Sky Cub",
-            group_name: "Cloud Drifters",
-            group_badge: "★ Cloud Drifters",
-            group_intro: "Cloud Drifters are breezy little sky-buds who adore smooth FPS, lightweight launches, and floating cloud bases. Wherever you soar next, we keep things light as air!",
-            intro_lead: "your breezy Sky Cub buddy! Your name matched us up, and I'd love to give you a quick 6-stop tour of MONORYX.",
-            farewell_lead: "Clear skies and smooth frames ahead,",
-            accent: Color32::from_rgb(140, 185, 245),
-        },
-        CompanionInfo {
-            name: "Mochi",
-            archetype: "Berry Cub",
-            group_name: "Sweet Paws",
-            group_badge: "🌸 Sweet Paws",
-            group_intro: "Sweet Paws are cozy little cubs who love pretty shaders, tidy modpacks, and warm cottage worlds. Pick a favorite theme and make this launcher feel like home!",
-            intro_lead: "your cozy Berry Cub guide! Your username paired us together, so let me show you around MONORYX in a snap.",
-            farewell_lead: "Stay cozy and have fun out there,",
-            accent: Color32::from_rgb(245, 155, 175),
-        },
-        CompanionInfo {
-            name: "Sprout",
-            archetype: "Moss Cub",
-            group_name: "Leaf Keepers",
-            group_badge: "♦ Leaf Keepers",
-            group_intro: "Leaf Keepers are curious woodland cubs who watch over survival saves, world backups, and lush starter bases. Together we'll keep every world safe and thriving!",
-            intro_lead: "your friendly Moss Cub trail guide! Your name sprouted our little team—come see what MONORYX can do.",
-            farewell_lead: "Happy exploring—your worlds are in safe paws,",
-            accent: Color32::from_rgb(145, 212, 155),
-        },
-        CompanionInfo {
-            name: "Lumi",
-            archetype: "Star Cub",
-            group_name: "Dream Weavers",
-            group_badge: "✨ Dream Weavers",
-            group_intro: "Dream Weavers are starry-eyed night cubs who adore glowing themes, dreamy shaders, and custom mod setups. Let's make your Minecraft sessions look magical!",
-            intro_lead: "your starry-eyed Star Cub guide! Your username sparked our match—let's take a quick stroll through MONORYX.",
-            farewell_lead: "Shine bright out in your worlds,",
-            accent: Color32::from_rgb(198, 155, 232),
-        },
-        CompanionInfo {
-            name: "Kiko",
-            archetype: "Honey Cub",
-            group_name: "Sun Builders",
-            group_badge: "☀ Sun Builders",
-            group_intro: "Sun Builders are cheerful tinkerer cubs who love custom setups, clever redstone, and snappy shortcuts. Let's get your workshop humming in no time!",
-            intro_lead: "your cheerful Honey Cub buddy! Your username picked me as your guide—ready for a super quick tour?",
-            farewell_lead: "Go build something amazing,",
-            accent: Color32::from_rgb(245, 194, 128),
-        },
-        CompanionInfo {
-            name: "Nori",
-            archetype: "Frost Cub",
-            group_name: "Snow Scouts",
-            group_badge: "❄ Snow Scouts",
-            group_intro: "Snow Scouts are crisp little explorer cubs who keep things fast and cool under pressure—from live server pings to 1-click crash fixes!",
-            intro_lead: "your chill Frost Cub scout! Your username brought us together—let me show you the coolest spots in MONORYX.",
-            farewell_lead: "Stay cool and enjoy the adventure,",
-            accent: Color32::from_rgb(132, 218, 232),
-        },
-    ];
     COMPANIONS[(hash as usize) % COMPANIONS.len()]
+}
+
+#[must_use]
+pub const fn all_companions() -> [CompanionInfo; 6] {
+    COMPANIONS
+}
+
+#[must_use]
+pub fn companion_by_name(name: &str) -> Option<CompanionInfo> {
+    let wanted = name.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    COMPANIONS
+        .iter()
+        .find(|info| info.name.eq_ignore_ascii_case(wanted))
+        .copied()
+}
+
+#[must_use]
+pub fn active_companion(username: &str, choice: Option<&str>) -> CompanionInfo {
+    choice
+        .and_then(companion_by_name)
+        .unwrap_or_else(|| companion_for_username(username))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holiday {
+    Christmas,
+    NewYear,
+    Halloween,
+}
+
+impl Holiday {
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Christmas => "christmas",
+            Self::NewYear => "new_year",
+            Self::Halloween => "halloween",
+        }
+    }
+
+    #[must_use]
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Christmas => "Christmas",
+            Self::NewYear => "the New Year",
+            Self::Halloween => "Halloween",
+        }
+    }
+}
+
+#[must_use]
+pub const fn holiday_for(month: u32, day: u32) -> Option<Holiday> {
+    match (month, day) {
+        (12, 24..=26) => Some(Holiday::Christmas),
+        (12, 31) | (1, 1) => Some(Holiday::NewYear),
+        (10, 31) => Some(Holiday::Halloween),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub const fn seasonal_accessory_key(month: u32, day: u32) -> Option<&'static str> {
+    match (month, day) {
+        (12, _) => Some("christmas"),
+        (1, 1) => Some("new_year"),
+        (10, 31) => Some("halloween"),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn seasonal_accessory_key_today() -> Option<&'static str> {
+    use chrono::Datelike as _;
+    let today = chrono::Local::now().date_naive();
+    seasonal_accessory_key(today.month(), today.day())
+}
+
+#[must_use]
+pub fn holiday_today() -> Option<Holiday> {
+    use chrono::Datelike as _;
+    let today = chrono::Local::now().date_naive();
+    holiday_for(today.month(), today.day())
+}
+
+impl CompanionInfo {
+    #[must_use]
+    pub fn holiday_greeting(self, holiday: Holiday, username: &str) -> String {
+        match holiday {
+            Holiday::Christmas => format!(
+                "Merry Christmas, {username}! I'm {} in my winter scarf. May your worlds stay snowy and your frames stay high.",
+                self.name
+            ),
+            Holiday::NewYear => format!(
+                "Happy New Year, {username}! {} here, ready for a fresh year of building, exploring, and high FPS.",
+                self.name
+            ),
+            Holiday::Halloween => format!(
+                "Happy Halloween, {username}! {} brought a pumpkin hood. Watch out for creepers tonight.",
+                self.name
+            ),
+        }
+    }
 }
 
 pub fn go_to_step(state: &mut AppState, step: usize) {
@@ -305,7 +418,20 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
             };
             (fallback, false)
         });
-    let companion = companion_for_username(&username);
+    let companion = active_companion(&username, state.config.companion_choice.as_deref());
+    let this_quest_done = quest_completed(state, step_idx);
+    if this_quest_done {
+        mark_quest_completed(state, step_idx);
+    }
+    let try_label: Option<&str> = match step_idx {
+        1 => Some("Try it: pick an instance"),
+        2 => Some("Try it: create an instance"),
+        3 => Some("Try it: search Sodium"),
+        4 => Some("Try it: open the 3D studio"),
+        5 => Some("Try it: open Worlds & Files"),
+        6 => Some("Try it: change your theme"),
+        _ => None,
+    };
 
     let screen = ctx.screen_rect();
     let spotlight = quest
@@ -464,7 +590,14 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                             ),
                         );
                         let avatar_rect = avatar_slot.shrink(4.0);
-                        draw_cute_avatar(ui.painter(), avatar_rect, &username, is_ms);
+                        let _ = is_ms;
+                        draw_companion_avatar(
+                            ui.painter(),
+                            avatar_rect,
+                            companion.species,
+                            companion.accent,
+                            seasonal_accessory_key_today(),
+                        );
 
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
@@ -509,7 +642,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                         for (idx, step) in QUEST_STEPS.iter().enumerate() {
                             let (seg_rect, seg_resp) = ui
                                 .allocate_exact_size(egui::vec2(seg_w, 6.0), egui::Sense::click());
-                            let fill = if idx <= step_idx {
+                            let fill = if idx < step_idx || quest_completed(state, idx) {
                                 p.accent
                             } else if seg_resp.hovered() {
                                 p.hover
@@ -539,6 +672,14 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                             .strong()
                             .color(p.accent),
                     );
+                    if this_quest_done {
+                        ui.label(
+                            RichText::new("✓ Quest complete. You already did this one!")
+                                .size(type_scale::MICRO)
+                                .strong()
+                                .color(p.ok),
+                        );
+                    }
                     ui.add_space(2.0);
 
                     if is_intro {
@@ -686,6 +827,11 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                             if step_idx > 0 && secondary_button(ui, "Back").clicked() {
                                 action = Some(TourAction::Jump(step_idx - 1));
                             }
+                            if let Some(label) = try_label {
+                                if secondary_button(ui, label).clicked() {
+                                    action = Some(TourAction::TryNow(step_idx));
+                                }
+                            }
                         });
                     });
                 });
@@ -724,6 +870,25 @@ pub fn show(state: &mut AppState, ctx: &egui::Context) {
                 state.finish_tour(false);
             }
             TourAction::Jump(next) => go_to_step(state, next),
+            TourAction::TryNow(step) => match step {
+                2 => {
+                    state.set_page(Page::Instances);
+                    crate::ui::pages::instances::open_new_dialog(state);
+                }
+                3 => {
+                    state.set_page(Page::Discover);
+                    state.search.query = "sodium".to_string();
+                    state.search.offset = 0;
+                    state.run_search();
+                }
+                4 => state.set_page(Page::Skins),
+                5 => state.set_page(Page::Worlds),
+                6 => {
+                    crate::ui::pages::settings::select_appearance_tab(&state.egui_ctx);
+                    state.set_page(Page::Settings);
+                }
+                _ => go_to_step(state, step),
+            },
         }
     }
 }
@@ -915,6 +1080,57 @@ enum TourAction {
     Skip,
     Finish,
     Jump(usize),
+    TryNow(usize),
+}
+
+#[must_use]
+pub fn quest_id(step_idx: usize) -> &'static str {
+    match step_idx {
+        0 => "welcome",
+        1 => "home",
+        2 => "instances",
+        3 => "discover",
+        4 => "skins",
+        5 => "worlds",
+        6 => "appearance",
+        _ => "welcome",
+    }
+}
+
+#[must_use]
+pub fn quest_completed(state: &AppState, step_idx: usize) -> bool {
+    if state
+        .config
+        .completed_tour_quests
+        .iter()
+        .any(|q| q == quest_id(step_idx))
+    {
+        return true;
+    }
+    match step_idx {
+        1 => state
+            .selected()
+            .is_some_and(|cfg| cfg.total_plays > 0 || cfg.play_time_secs > 0),
+        2 => !state.instance_list.is_empty(),
+        3 => {
+            state
+                .selected_instance
+                .as_ref()
+                .and_then(|id| state.mod_counts.get(id))
+                .copied()
+                .unwrap_or(0)
+                > 0
+        }
+        _ => false,
+    }
+}
+
+pub fn mark_quest_completed(state: &mut AppState, step_idx: usize) {
+    let id = quest_id(step_idx).to_string();
+    if !state.config.completed_tour_quests.contains(&id) {
+        state.config.completed_tour_quests.push(id);
+        state.save_config();
+    }
 }
 
 #[cfg(test)]
@@ -1025,5 +1241,28 @@ mod tests {
         assert!(!state.tour_active);
         assert!(!is_visible(&state));
         assert!(state.config.completed_tour);
+    }
+
+    #[test]
+    fn holiday_calendar_and_companion_lookup() {
+        assert_eq!(holiday_for(12, 25), Some(Holiday::Christmas));
+        assert_eq!(holiday_for(12, 24), Some(Holiday::Christmas));
+        assert_eq!(holiday_for(12, 26), Some(Holiday::Christmas));
+        assert_eq!(holiday_for(12, 27), None);
+        assert_eq!(holiday_for(1, 1), Some(Holiday::NewYear));
+        assert_eq!(holiday_for(12, 31), Some(Holiday::NewYear));
+        assert_eq!(holiday_for(10, 31), Some(Holiday::Halloween));
+        assert_eq!(holiday_for(6, 15), None);
+        assert_eq!(
+            companion_by_name("nori").map(|c| c.species),
+            Some("penguin")
+        );
+        assert_eq!(companion_by_name("").map(|c| c.name), None);
+        assert_eq!(active_companion("Somebody", Some("Kiko")).name, "Kiko");
+        assert_eq!(all_companions().len(), 6);
+        let greeting = companion_by_name("Pip")
+            .unwrap()
+            .holiday_greeting(Holiday::Christmas, "Alex");
+        assert!(greeting.contains("Merry Christmas, Alex"));
     }
 }

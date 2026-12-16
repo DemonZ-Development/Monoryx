@@ -177,6 +177,10 @@ pub fn show_modal(state: &mut AppState, ctx: &egui::Context) {
             ui.set_width(width - 44.0);
 
             ui.horizontal(|ui| {
+                let (mark_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                crate::ui::components::draw_logo_mark(ui.painter(), mark_rect);
+                ui.add_space(8.0);
                 match &mode {
                     ChangelogModal::WhatsNew(ver) => {
                         crate::ui::components::badge_accent(ui, &format!("v{ver}"));
@@ -387,7 +391,6 @@ pub fn show_modal(state: &mut AppState, ctx: &egui::Context) {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if let Some(update) = state.launcher_update.clone() {
-                            #[cfg(target_os = "windows")]
                             if let Some(path) = state.launcher_update_downloaded.clone() {
                                 if crate::ui::components::primary_button(ui, "Restart to Update")
                                     .clicked()
@@ -398,7 +401,9 @@ pub fn show_modal(state: &mut AppState, ctx: &egui::Context) {
                                         state.fail(format!("Could not apply update: {error}"));
                                     }
                                 }
-                            } else if update.download_url.is_some() {
+                            } else if update.download_asset.is_some()
+                                && update.download_url.is_some()
+                            {
                                 let label = if state.launcher_update_download_loading {
                                     "Downloading…"
                                 } else {
@@ -409,9 +414,7 @@ pub fn show_modal(state: &mut AppState, ctx: &egui::Context) {
                                 {
                                     state.download_launcher_update();
                                 }
-                            }
-                            #[cfg(not(target_os = "windows"))]
-                            if let Some(dl) = &update.download_url {
+                            } else if let Some(dl) = &update.download_url {
                                 if crate::ui::components::primary_button(ui, "Download Update")
                                     .clicked()
                                 {
@@ -539,13 +542,10 @@ pub fn show_floating_update_toast(state: &mut AppState, ctx: &egui::Context) {
                             && crate::ui::components::compact_secondary_button(ui, "Download")
                                 .clicked()
                         {
-                            #[cfg(target_os = "windows")]
-                            {
+                            if update.download_asset.is_some() {
                                 state.download_launcher_update();
                                 open_available_update(state);
-                            }
-                            #[cfg(not(target_os = "windows"))]
-                            if let Some(dl) = &update.download_url {
+                            } else if let Some(dl) = &update.download_url {
                                 let _ = open::that(dl);
                             }
                         }
