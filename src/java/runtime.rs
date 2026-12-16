@@ -95,6 +95,9 @@ pub fn required_major_for_version(minecraft_version: &str, meta_major: Option<u3
     }
 
     if let Ok(v) = semver_like(minecraft_version) {
+        if v.0 >= 26 {
+            return None;
+        }
         if v >= (1, 20, 5) {
             return Some(21);
         }
@@ -156,5 +159,11 @@ mod tests {
         assert_eq!(required_major_for_version("1.19.4", None), Some(17));
         assert_eq!(required_major_for_version("1.12.2", None), Some(8));
         assert_eq!(required_major_for_version("1.21", Some(21)), Some(21));
+        assert_eq!(required_major_for_version("26.4", None), None);
+        assert_eq!(required_major_for_version("26.4", Some(25)), Some(25));
+        assert_eq!(
+            required_major_for_version("26.4-beta-1", Some(25)),
+            Some(25)
+        );
     }
 }

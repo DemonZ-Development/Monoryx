@@ -217,6 +217,8 @@ mod tests {
             ("1.20.2", "20.2."),
             ("26.1", "26.1.0."),
             ("26.1.2", "26.1.2."),
+            ("26.4", "26.4.0."),
+            ("26.4.1", "26.4.1."),
         ] {
             assert_eq!(neoforge_prefix(mc).as_deref(), Some(prefix));
         }
@@ -251,6 +253,19 @@ mod tests {
         for mc in ["26.3", "invalid", "1.21.1-pre1"] {
             assert!(versions_for_mc(all.map(str::to_string).to_vec(), mc).is_empty());
         }
+    }
+
+    #[test]
+    fn version_scheme_26_4_keeps_patch_lines_separate() {
+        let all = step_vec();
+        assert_eq!(versions_for_mc(all.clone(), "26.4"), vec!["26.4.0.10-beta"]);
+        assert_eq!(versions_for_mc(all, "26.4.1"), vec!["26.4.1.3"]);
+    }
+
+    fn step_vec() -> Vec<String> {
+        ["26.4.0.10-beta", "26.4.1.3", "26.1.0.2-beta"]
+            .map(str::to_string)
+            .to_vec()
     }
 
     #[test]

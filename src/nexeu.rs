@@ -15,6 +15,7 @@ pub struct Session {
     pub backups: Option<Vec<Backup>>,
     pub console_command: String,
     pub pending_power: Option<(String, &'static str)>,
+    pub auto_connect_attempted: bool,
 }
 
 #[derive(Debug, Clone)]

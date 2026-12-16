@@ -112,6 +112,8 @@ impl InstanceManager {
         copy.last_played_at = None;
         copy.total_plays = 0;
         copy.play_time_secs = 0;
+        copy.upgrade_history.clear();
+        copy.recent_sessions.clear();
         copy.validate()?;
         let dst_dir = self.instance_dir(&copy.id);
         let result = (|| {

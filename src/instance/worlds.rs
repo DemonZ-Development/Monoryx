@@ -75,6 +75,102 @@ fn backup_dir(manager: &InstanceManager, id: &str) -> Result<PathBuf> {
     Ok(game.parent().unwrap_or(&game).join("world-backups"))
 }
 
+struct WorldMeta {
+    display_name: String,
+    version: Option<String>,
+    mode: Option<String>,
+    last_played: Option<SystemTime>,
+}
+
+fn read_world_meta(level_dat: &Path, fallback_name: &str) -> WorldMeta {
+    let metadata = crate::minecraft::nbt::read_file(level_dat, true);
+    let data = metadata.as_ref().and_then(|root| root.get("Data"));
+    let text = |key| {
+        data.and_then(|data| data.get(key))
+            .and_then(crate::minecraft::nbt::Value::text)
+    };
+    let number = |key| {
+        data.and_then(|data| data.get(key))
+            .and_then(crate::minecraft::nbt::Value::number)
+    };
+    WorldMeta {
+        display_name: text("LevelName")
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(fallback_name)
+            .to_string(),
+        version: data
+            .and_then(|data| data.get("Version"))
+            .and_then(|version| version.get("Name"))
+            .and_then(crate::minecraft::nbt::Value::text)
+            .map(str::to_string),
+        mode: if number("hardcore") == Some(1) {
+            Some("Hardcore")
+        } else {
+            match number("GameType") {
+                Some(0) => Some("Survival"),
+                Some(1) => Some("Creative"),
+                Some(2) => Some("Adventure"),
+                Some(3) => Some("Spectator"),
+                _ => None,
+            }
+        }
+        .map(str::to_string),
+        last_played: number("LastPlayed")
+            .filter(|time| *time > 0)
+            .and_then(|time| UNIX_EPOCH.checked_add(std::time::Duration::from_millis(time as u64))),
+    }
+}
+
+fn recent_worlds_in(saves: &Path, limit: usize) -> Vec<WorldInfo> {
+    let mut found: Vec<(SystemTime, std::path::PathBuf, String)> = Vec::new();
+    if limit == 0 {
+        return Vec::new();
+    }
+    if let Ok(entries) = std::fs::read_dir(saves) {
+        for entry in entries.flatten().take(2000) {
+            if !entry.file_type().is_ok_and(|ty| ty.is_dir()) {
+                continue;
+            }
+            let path = entry.path();
+            let level_dat = path.join("level.dat");
+            if !level_dat.is_file() {
+                continue;
+            }
+            let modified = std::fs::metadata(&level_dat)
+                .and_then(|meta| meta.modified())
+                .unwrap_or(UNIX_EPOCH);
+            found.push((
+                modified,
+                path,
+                entry.file_name().to_string_lossy().to_string(),
+            ));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+    found.truncate(limit);
+    found
+        .into_iter()
+        .map(|(modified, path, name)| {
+            let meta = read_world_meta(&path.join("level.dat"), &name);
+            WorldInfo {
+                name,
+                display_name: meta.display_name,
+                version: meta.version,
+                mode: meta.mode,
+                last_played: meta.last_played,
+                bytes: None,
+                icon: None,
+                modified,
+            }
+        })
+        .collect()
+}
+
+pub fn scan_recent(manager: &InstanceManager, id: &str, limit: usize) -> Result<Vec<WorldInfo>> {
+    let saves = instance_game(manager, id)?.join("saves");
+    Ok(recent_worlds_in(&saves, limit))
+}
+
 pub fn scan(manager: &InstanceManager, id: &str) -> Result<WorldSnapshot> {
     let size_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let saves = instance_game(manager, id)?.join("saves");
@@ -92,50 +188,15 @@ pub fn scan(manager: &InstanceManager, id: &str) -> Result<WorldSnapshot> {
             let modified = std::fs::metadata(path.join("level.dat"))
                 .and_then(|meta| meta.modified())
                 .unwrap_or(UNIX_EPOCH);
-            let metadata = crate::minecraft::nbt::read_file(&path.join("level.dat"), true);
-            let data = metadata.as_ref().and_then(|root| root.get("Data"));
-            let text = |key| {
-                data.and_then(|data| data.get(key))
-                    .and_then(crate::minecraft::nbt::Value::text)
-            };
-            let number = |key| {
-                data.and_then(|data| data.get(key))
-                    .and_then(crate::minecraft::nbt::Value::number)
-            };
-            let display_name = text("LevelName")
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or(&name)
-                .to_string();
-            let version = data
-                .and_then(|data| data.get("Version"))
-                .and_then(|version| version.get("Name"))
-                .and_then(crate::minecraft::nbt::Value::text)
-                .map(str::to_string);
-            let mode = if number("hardcore") == Some(1) {
-                Some("Hardcore")
-            } else {
-                match number("GameType") {
-                    Some(0) => Some("Survival"),
-                    Some(1) => Some("Creative"),
-                    Some(2) => Some("Adventure"),
-                    Some(3) => Some("Spectator"),
-                    _ => None,
-                }
-            }
-            .map(str::to_string);
-            let last_played = number("LastPlayed")
-                .filter(|time| *time > 0)
-                .and_then(|time| {
-                    UNIX_EPOCH.checked_add(std::time::Duration::from_millis(time as u64))
-                });
+            let meta = read_world_meta(&path.join("level.dat"), &name);
             let bytes = folder_bytes(&path, size_deadline);
             let icon = read_world_icon(&path.join("icon.png"));
             worlds.push(WorldInfo {
                 name,
-                display_name,
-                version,
-                mode,
-                last_played,
+                display_name: meta.display_name,
+                version: meta.version,
+                mode: meta.mode,
+                last_played: meta.last_played,
                 bytes,
                 icon,
                 modified,
@@ -1078,6 +1139,26 @@ mod tests {
             )
             .unwrap();
         (dir, manager, config)
+    }
+
+    #[test]
+    fn recent_world_scan_is_limited_and_uses_folder_names_when_nbt_is_missing() {
+        let (_dir, manager, config) = setup();
+        let saves = manager.game_dir(&config.id).join("saves");
+        for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+            let world = saves.join(name);
+            std::fs::create_dir_all(&world).unwrap();
+            std::fs::write(world.join("level.dat"), b"not-nbt").unwrap();
+        }
+        let recent = scan_recent(&manager, &config.id, 3).unwrap();
+        assert_eq!(recent.len(), 3);
+        assert!(recent.iter().all(|world| world.display_name == world.name));
+        assert!(recent
+            .iter()
+            .all(|world| ["Alpha", "Beta", "Gamma", "Delta"].contains(&world.name.as_str())));
+        assert!(recent
+            .iter()
+            .all(|world| world.icon.is_none() && world.bytes.is_none()));
     }
 
     #[test]

@@ -6,6 +6,7 @@ pub(super) struct Secrets {
     access_token: String,
     refresh_token: String,
     curseforge_key: String,
+    nexeu_key: String,
 }
 
 impl Secrets {
@@ -22,6 +23,7 @@ impl Secrets {
                 .map(|p| p.refresh_token.clone())
                 .unwrap_or_default(),
             curseforge_key: config.curseforge.api_key.clone(),
+            nexeu_key: config.nexeu.api_key.clone(),
         }
     }
 
@@ -29,6 +31,7 @@ impl Secrets {
         self.access_token.is_empty()
             && self.refresh_token.is_empty()
             && self.curseforge_key.is_empty()
+            && self.nexeu_key.is_empty()
     }
 
     pub fn apply(&self, config: &mut LauncherConfig) {
@@ -37,6 +40,7 @@ impl Secrets {
             profile.refresh_token.clone_from(&self.refresh_token);
         }
         config.curseforge.api_key.clone_from(&self.curseforge_key);
+        config.nexeu.api_key.clone_from(&self.nexeu_key);
     }
 
     pub fn read(id: &str) -> Result<Self> {
@@ -44,6 +48,7 @@ impl Secrets {
             access_token: backend::read(id, "access")?,
             refresh_token: backend::read(id, "refresh")?,
             curseforge_key: backend::read(id, "curseforge")?,
+            nexeu_key: backend::read_optional(id, "nexeu")?,
         })
     }
 
@@ -52,6 +57,7 @@ impl Secrets {
             ("access", &self.access_token),
             ("refresh", &self.refresh_token),
             ("curseforge", &self.curseforge_key),
+            ("nexeu", &self.nexeu_key),
         ] {
             backend::write(id, name, value)?;
         }
@@ -59,7 +65,7 @@ impl Secrets {
     }
 
     pub fn delete(id: &str) {
-        for name in ["access", "refresh", "curseforge"] {
+        for name in ["access", "refresh", "curseforge", "nexeu"] {
             if let Err(error) = backend::delete(id, name) {
                 tracing::warn!("Could not remove saved credential: {error}");
             }
@@ -87,6 +93,19 @@ mod backend {
                     .into(),
             )
         })
+    }
+
+    pub fn read_optional(id: &str, name: &str) -> Result<String> {
+        match entry(id, name)?.get_secret() {
+            Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
+                MonoryxError::Auth(
+                    "Saved credential has invalid encoding. Existing settings have been preserved."
+                        .into(),
+                )
+            }),
+            Err(keyring::Error::NoEntry) => Ok(String::new()),
+            Err(error) => Err(vault_error(error)),
+        }
     }
 
     pub fn write(id: &str, name: &str, value: &str) -> Result<()> {
@@ -141,6 +160,14 @@ pub(super) mod backend {
             .get(&format!("{id}-{name}"))
             .cloned()
             .ok_or_else(|| MonoryxError::Auth("Saved credential is missing".into()))
+    }
+
+    pub fn read_optional(id: &str, name: &str) -> Result<String> {
+        check_available()?;
+        Ok(slot()
+            .get(&format!("{id}-{name}"))
+            .cloned()
+            .unwrap_or_default())
     }
 
     pub fn write(id: &str, name: &str, value: &str) -> Result<()> {

@@ -96,6 +96,10 @@ impl MonoryxPaths {
     pub fn fonts_dir(&self) -> PathBuf {
         self.root.join("fonts")
     }
+    #[must_use]
+    pub fn music_dir(&self) -> PathBuf {
+        self.root.join("music")
+    }
 
     pub fn ensure_all(&self) -> Result<()> {
         for d in [
@@ -112,6 +116,7 @@ impl MonoryxPaths {
             self.instances_dir(),
             self.logs_dir(),
             self.fonts_dir(),
+            self.music_dir(),
             self.modpack_staging_dir(),
         ] {
             std::fs::create_dir_all(d)?;

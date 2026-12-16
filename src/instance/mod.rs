@@ -3,6 +3,7 @@ pub mod export;
 pub mod manager;
 pub mod readiness;
 pub mod servers;
+pub mod upgrade;
 pub mod worlds;
 pub use config::{InstanceConfig, LoaderKind};
 pub use manager::InstanceManager;

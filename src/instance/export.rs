@@ -701,6 +701,10 @@ mod tests {
             custom_extra_jars: Vec::new(),
             server_playtime_secs: std::collections::BTreeMap::new(),
             recent_sessions: Vec::new(),
+            upgrade_history: Vec::new(),
+            sandbox: false,
+            sandbox_isolate_network: false,
+            banner_style: String::new(),
         };
         let entries = vec![
             crate::content::InstalledEntry {

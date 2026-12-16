@@ -62,6 +62,17 @@ impl LoaderKind {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpgradeRecord {
+    pub from_version: String,
+    pub to_version: String,
+    pub from_loader_version: String,
+    pub to_loader_version: String,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quarantined_mods: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum JavaMode {
@@ -133,6 +144,14 @@ pub struct InstanceConfig {
     pub server_playtime_secs: std::collections::BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_sessions: Vec<PlaySession>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upgrade_history: Vec<UpgradeRecord>,
+    #[serde(default)]
+    pub sandbox: bool,
+    #[serde(default)]
+    pub sandbox_isolate_network: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub banner_style: String,
 }
 
 fn default_min() -> u64 {
@@ -179,6 +198,10 @@ impl InstanceConfig {
             custom_extra_jars: Vec::new(),
             server_playtime_secs: std::collections::BTreeMap::new(),
             recent_sessions: Vec::new(),
+            upgrade_history: Vec::new(),
+            sandbox: false,
+            sandbox_isolate_network: false,
+            banner_style: String::new(),
         }
     }
 

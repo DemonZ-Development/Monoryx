@@ -4,6 +4,43 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 mod secrets;
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MusicTrack {
+    #[default]
+    MatchTheme,
+    AetherDrift,
+    WinterChimes,
+    Hearthside,
+    MidnightCalm,
+    Custom(String),
+}
+
+impl MusicTrack {
+    #[must_use]
+    pub const fn presets() -> [Self; 5] {
+        [
+            Self::MatchTheme,
+            Self::AetherDrift,
+            Self::WinterChimes,
+            Self::Hearthside,
+            Self::MidnightCalm,
+        ]
+    }
+
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::MatchTheme => "Match active theme".to_string(),
+            Self::AetherDrift => "Aether Drift".to_string(),
+            Self::WinterChimes => "Winter Chimes".to_string(),
+            Self::Hearthside => "Hearthside".to_string(),
+            Self::MidnightCalm => "Midnight Calm".to_string(),
+            Self::Custom(name) => format!("Custom: {name}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum CloseAction {
@@ -68,6 +105,7 @@ pub enum ThemeKind {
     Emerald,
     Crimson,
     Nord,
+    Christmas,
     PaperLight,
     FrostLight,
 }
@@ -87,6 +125,7 @@ impl ThemeKind {
             Self::Emerald => "Emerald",
             Self::Crimson => "Crimson",
             Self::Nord => "Nord",
+            Self::Christmas => "Frosted Aurora",
             Self::PaperLight => "Paper light",
             Self::FrostLight => "Frost light",
         }
@@ -106,6 +145,7 @@ impl ThemeKind {
             Self::Emerald => ("♦", "Emerald"),
             Self::Crimson => ("♦", "Crimson"),
             Self::Nord => ("❄", "Nord"),
+            Self::Christmas => ("❄", "Frosted"),
             Self::PaperLight => ("☀", "Paper"),
             Self::FrostLight => ("❄", "Frost"),
         }
@@ -117,7 +157,7 @@ impl ThemeKind {
     }
 
     #[must_use]
-    pub const fn dark_themes() -> [Self; 11] {
+    pub const fn dark_themes() -> [Self; 12] {
         [
             Self::Aether,
             Self::Monochrome,
@@ -128,9 +168,26 @@ impl ThemeKind {
             Self::Nord,
             Self::Crimson,
             Self::Halloween,
+            Self::Christmas,
             Self::SoftPink,
             Self::SoftBrown,
         ]
+    }
+
+    #[must_use]
+    pub const fn seasonal_default(month: u32, day: u32) -> Self {
+        if month == 12 && day >= 1 && day <= 26 {
+            Self::Christmas
+        } else {
+            Self::Aether
+        }
+    }
+
+    #[must_use]
+    pub fn seasonal_default_today() -> Self {
+        use chrono::Datelike as _;
+        let today = chrono::Local::now().date_naive();
+        Self::seasonal_default(today.month(), today.day())
     }
 
     #[must_use]
@@ -139,7 +196,7 @@ impl ThemeKind {
     }
 
     #[must_use]
-    pub const fn all() -> [Self; 13] {
+    pub const fn all() -> [Self; 14] {
         [
             Self::Aether,
             Self::Monochrome,
@@ -150,6 +207,7 @@ impl ThemeKind {
             Self::Nord,
             Self::Crimson,
             Self::Halloween,
+            Self::Christmas,
             Self::SoftPink,
             Self::SoftBrown,
             Self::PaperLight,
@@ -356,6 +414,31 @@ impl CurseForgeSettings {
     pub fn clear_custom(&mut self) {
         self.api_key.clear();
         self.custom_endpoint.clear();
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct NexeuSettings {
+    #[serde(default, skip_serializing)]
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for NexeuSettings {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NexeuSettings")
+            .finish_non_exhaustive()
+    }
+}
+
+impl NexeuSettings {
+    #[must_use]
+    pub fn has_key(&self) -> bool {
+        !self.api_key.trim().is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.api_key.clear();
     }
 }
 
@@ -608,6 +691,32 @@ pub struct LauncherConfig {
     #[serde(default)]
     pub show_snapshots: bool,
     #[serde(default)]
+    pub show_betas: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion_choice: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub completed_tour_quests: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favorite_projects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_holiday_greeting: Option<String>,
+    #[serde(default)]
+    pub dismissed_christmas_suggestion: bool,
+    #[serde(default)]
+    pub default_sandbox: bool,
+    #[serde(default = "default_true")]
+    pub snowfall_enabled: bool,
+    #[serde(default = "default_true")]
+    pub music_enabled: bool,
+    #[serde(default = "default_music_volume")]
+    pub music_volume: f32,
+    #[serde(default)]
+    pub music_track: MusicTrack,
+    #[serde(default = "default_true")]
+    pub music_pause_in_game: bool,
+    #[serde(default)]
+    pub music_pause_unfocused: bool,
+    #[serde(default)]
     pub boost_mode: bool,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
@@ -623,6 +732,8 @@ pub struct LauncherConfig {
     pub last_uploaded_skin_url: Option<String>,
     #[serde(default)]
     pub curseforge: CurseForgeSettings,
+    #[serde(default)]
+    pub nexeu: NexeuSettings,
     #[serde(default)]
     pub microsoft_profile: Option<crate::account::microsoft::MicrosoftProfile>,
     #[serde(default)]
@@ -654,12 +765,15 @@ fn default_parallel() -> usize {
 fn default_font_scale() -> f32 {
     1.0
 }
+fn default_music_volume() -> f32 {
+    0.25
+}
 
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             credentials_id: None,
-            theme: ThemeKind::default(),
+            theme: ThemeKind::seasonal_default_today(),
             custom_accent: None,
             ui_layout: UiLayout::default(),
             ui_style: UiStyle::default(),
@@ -691,6 +805,19 @@ impl Default for LauncherConfig {
             completed_tour: false,
             parallel_downloads: 6,
             show_snapshots: false,
+            show_betas: false,
+            companion_choice: None,
+            completed_tour_quests: Vec::new(),
+            favorite_projects: Vec::new(),
+            last_holiday_greeting: None,
+            dismissed_christmas_suggestion: false,
+            default_sandbox: false,
+            snowfall_enabled: true,
+            music_enabled: true,
+            music_volume: default_music_volume(),
+            music_track: MusicTrack::default(),
+            music_pause_in_game: true,
+            music_pause_unfocused: false,
             boost_mode: false,
             auto_check_updates: true,
             auto_check_instance_updates: true,
@@ -702,6 +829,7 @@ impl Default for LauncherConfig {
                 api_key: String::new(),
                 custom_endpoint: String::new(),
             },
+            nexeu: NexeuSettings::default(),
             microsoft_profile: None,
             microsoft_client_id: String::new(),
             use_microsoft_auth: false,
@@ -891,6 +1019,9 @@ mod tests {
                 api_key: "private-api-key".into(),
                 ..Default::default()
             },
+            nexeu: NexeuSettings {
+                api_key: "private-nexeu-key".into(),
+            },
             ..Default::default()
         }
     }
@@ -912,6 +1043,7 @@ mod tests {
         let loaded = LauncherConfig::load(&path).unwrap();
         assert_eq!(loaded.microsoft_profile, config.microsoft_profile);
         assert_eq!(loaded.curseforge.api_key, config.curseforge.api_key);
+        assert_eq!(loaded.nexeu.api_key, config.nexeu.api_key);
     }
 
     #[test]
@@ -1125,6 +1257,11 @@ mod tests {
     #[test]
     fn theme_options_default_to_aether_and_include_dark_and_light() {
         assert_eq!(ThemeKind::default(), ThemeKind::Aether);
+        assert_eq!(ThemeKind::seasonal_default(12, 20), ThemeKind::Christmas);
+        assert_eq!(ThemeKind::seasonal_default(12, 27), ThemeKind::Aether);
+        assert_eq!(ThemeKind::seasonal_default(1, 10), ThemeKind::Aether);
+        assert!(ThemeKind::all().contains(&ThemeKind::Christmas));
+        assert!(!ThemeKind::Christmas.is_light());
         assert!(ThemeKind::all().contains(&ThemeKind::Aurora));
         assert!(ThemeKind::all().contains(&ThemeKind::Halloween));
         assert!(ThemeKind::all().contains(&ThemeKind::PaperLight));

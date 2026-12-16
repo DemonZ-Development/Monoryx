@@ -47,6 +47,10 @@ pub struct LaunchContext {
     pub quick_play_singleplayer: Option<String>,
     pub quick_play_multiplayer: Option<String>,
     pub extra_classpath_jars: Vec<PathBuf>,
+    pub sandbox: bool,
+    pub sandbox_isolate_network: bool,
+    pub sandbox_home: PathBuf,
+    pub app_data_dir: PathBuf,
 }
 
 #[must_use]
@@ -89,6 +93,9 @@ pub struct LaunchPlan {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub appcds_note: Option<String>,
+    pub sandbox_home: Option<PathBuf>,
+    pub sandbox_isolate_network: bool,
+    pub app_data_dir: PathBuf,
 }
 
 pub fn build_launch_plan(ctx: &LaunchContext) -> Result<LaunchPlan> {
@@ -293,11 +300,21 @@ pub fn build_launch_plan(ctx: &LaunchContext) -> Result<LaunchPlan> {
     args.push(main_class);
     args.extend(game);
 
+    let sandbox_home = if ctx.sandbox {
+        let _ = std::fs::create_dir_all(&ctx.sandbox_home);
+        Some(ctx.sandbox_home.clone())
+    } else {
+        None
+    };
+
     Ok(LaunchPlan {
         java_exe: ctx.java_exe.clone(),
         args,
         cwd: ctx.game_dir.clone(),
         appcds_note,
+        sandbox_home,
+        sandbox_isolate_network: ctx.sandbox_isolate_network,
+        app_data_dir: ctx.app_data_dir.clone(),
     })
 }
 
@@ -486,6 +503,58 @@ const REG_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5)
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[cfg(target_os = "linux")]
+fn sandbox_command(plan: &LaunchPlan, home: &Path) -> Result<tokio::process::Command> {
+    let Some(bwrap) = crate::minecraft::sandbox::find_bwrap() else {
+        return Err(MonoryxError::Launch(
+            "Sandbox mode needs bubblewrap on Linux. Install it (sudo apt install bubblewrap) or turn off Sandbox in this instance's settings."
+                .to_string(),
+        ));
+    };
+    let (dirs, files) = crate::minecraft::sandbox::linux_socket_plan();
+    let spec = crate::minecraft::sandbox::BwrapSpec {
+        game_dir: plan.cwd.clone(),
+        home_dir: home.to_path_buf(),
+        app_data_dir: plan.app_data_dir.clone(),
+        java_exe: plan.java_exe.clone(),
+        isolate_network: plan.sandbox_isolate_network,
+        display_socket_dirs: dirs,
+        runtime_socket_files: files,
+    };
+    let mut wrapped = tokio::process::Command::new(bwrap);
+    wrapped.args(crate::minecraft::sandbox::bwrap_program_args(
+        &spec, &plan.args,
+    ));
+    Ok(wrapped)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sandbox_command(plan: &LaunchPlan, _home: &Path) -> Result<tokio::process::Command> {
+    let mut plain = tokio::process::Command::new(&plan.java_exe);
+    plain.args(&plan.args);
+    Ok(plain)
+}
+
+fn build_spawn_command(plan: &LaunchPlan) -> Result<tokio::process::Command> {
+    let mut cmd = match &plan.sandbox_home {
+        Some(home) => sandbox_command(plan, home)?,
+        None => {
+            let mut plain = tokio::process::Command::new(&plan.java_exe);
+            plain.args(&plan.args);
+            plain
+        }
+    };
+    if let Some(home) = &plan.sandbox_home {
+        crate::minecraft::sandbox::apply_env_scrub(&mut cmd, home);
+    }
+    cmd.current_dir(&plan.cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    Ok(cmd)
+}
+
 #[derive(Debug)]
 pub struct SupervisedProcess {
     state: Arc<Mutex<ProcessState>>,
@@ -501,13 +570,7 @@ impl SupervisedProcess {
         }
         let state = Arc::new(Mutex::new(ProcessState::Starting));
         let activity = Arc::new(Mutex::new(super::activity::GameActivity::Loading));
-        let mut cmd = tokio::process::Command::new(&plan.java_exe);
-        cmd.args(&plan.args)
-            .current_dir(&plan.cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+        let mut cmd = build_spawn_command(plan)?;
 
         #[cfg(target_os = "windows")]
         {
@@ -688,6 +751,10 @@ mod tests {
             quick_play_singleplayer: None,
             quick_play_multiplayer: None,
             extra_classpath_jars: Vec::new(),
+            sandbox: false,
+            sandbox_isolate_network: false,
+            sandbox_home: PathBuf::from("/tmp/sandbox-home"),
+            app_data_dir: PathBuf::from("/tmp/monoryx"),
         }
     }
 

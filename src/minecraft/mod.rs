@@ -12,4 +12,5 @@ pub mod natives;
 pub mod nbt;
 pub mod patch_notes;
 pub mod rules;
+pub mod sandbox;
 pub mod version;

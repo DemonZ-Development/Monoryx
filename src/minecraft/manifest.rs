@@ -33,6 +33,7 @@ pub struct ManifestEntry {
 pub enum VersionGroup {
     Release,
     Snapshot,
+    Beta,
     Old,
 }
 
@@ -42,9 +43,32 @@ impl VersionGroup {
         match kind {
             "release" => Self::Release,
             "snapshot" => Self::Snapshot,
+            "beta" | "pre_release" | "prerelease" => Self::Beta,
             _ => Self::Old,
         }
     }
+
+    #[must_use]
+    pub fn of_entry(kind: &str, id: &str) -> Self {
+        if kind.starts_with("old_") {
+            return Self::Old;
+        }
+        if Self::of(kind) == Self::Beta || id_is_beta_or_pre(id) {
+            return Self::Beta;
+        }
+        Self::of(kind)
+    }
+}
+
+#[must_use]
+pub fn id_is_beta_or_pre(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    lower.split(['-', '_']).any(|part| {
+        part == "beta"
+            || part == "pre"
+            || part.starts_with("beta") && part[4..].bytes().all(|b| b.is_ascii_digit())
+            || part.starts_with("pre") && part[3..].bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 pub async fn fetch_manifest(
@@ -134,5 +158,26 @@ mod tests {
         assert_eq!(VersionGroup::of("release"), VersionGroup::Release);
         assert_eq!(VersionGroup::of("snapshot"), VersionGroup::Snapshot);
         assert_eq!(VersionGroup::of("old_beta"), VersionGroup::Old);
+        assert_eq!(VersionGroup::of("beta"), VersionGroup::Beta);
+        assert_eq!(
+            VersionGroup::of_entry("beta", "26.4-beta-1"),
+            VersionGroup::Beta
+        );
+        assert_eq!(
+            VersionGroup::of_entry("release", "26.4"),
+            VersionGroup::Release
+        );
+        assert_eq!(
+            VersionGroup::of_entry("snapshot", "26.4-snapshot-2"),
+            VersionGroup::Snapshot
+        );
+        assert_eq!(
+            VersionGroup::of_entry("old_beta", "b1.7.3"),
+            VersionGroup::Old
+        );
+        assert_eq!(
+            VersionGroup::of_entry("release", "26.4-pre1"),
+            VersionGroup::Beta
+        );
     }
 }
