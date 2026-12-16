@@ -66,6 +66,7 @@ Type a leading `/` inside the Command Palette to run actions directly:
 | `/servers` | Jump directly to the **Servers** page (`servers.dat` ping, playtime, and quick join). |
 | `/shortcuts` | Open the **Keyboard Shortcuts** cheatsheet. |
 | `/tour` | Start or replay the interactive **Spotlight Avatar Tour**. |
+| `/music` | Toggle ambient background music playback. |
 
 ### Themes
 
@@ -79,6 +80,7 @@ Type a leading `/` inside the Command Palette to run actions directly:
 | `/aurora` | Aurora (Dark) |
 | `/gloss` | Gloss (Dark) |
 | `/halloween` | Halloween (Dark) |
+| `/christmas` | Frosted Aurora (Winter Dark) |
 | `/monochrome` | Monochrome (Dark) |
 | `/softpink` | Soft Pink (Dark) |
 | `/softbrown` | Soft Brown (Dark) |

@@ -35,12 +35,12 @@ MONORYX is a lightweight native Minecraft Java Edition launcher built with Rust 
 The Windows Setup Wizard installs MONORYX, registers Start Menu shortcuts, sets uninstaller entries, and bundles the companion updater.
 
 #### 1. Download the Installer
-Download `MONORYX-Setup-1.7.0.exe` from the [GitHub Releases page](https://github.com/DemonZ-Development/Monoryx/releases/tag/v1.7.0) or the [official project page](https://demonz.org/projects/monoryx).
+Download `MONORYX-Setup-1.8.0.exe` from the [GitHub Releases page](https://github.com/DemonZ-Development/Monoryx/releases/tag/v1.8.0) or the [official project page](https://demonz.org/projects/monoryx).
 
 ![Releases Page](./assets/instalation-guide/Screenshot%202026-09-29%20110323.png)
 
 #### 2. Open Downloads & Launch Setup
-Navigate to your **Downloads** folder and open `MONORYX-Setup-1.7.0.exe`.
+Navigate to your **Downloads** folder and open `MONORYX-Setup-1.8.0.exe`.
 
 ![Downloads Folder](./assets/instalation-guide/Screenshot%202026-09-29%20110659.png)
 
@@ -87,7 +87,7 @@ Click **Install**. Setup copies the runtime files, writes shortcuts, and sets up
 
 For portable USB installations or isolated folders:
 
-1. Download `monoryx-v1.7.0-windows-x64.zip`.
+1. Download `monoryx-v1.8.0-windows-x64.zip`.
 2. Extract the archive into your preferred directory (such as `D:\Games\MONORYX`).
 3. Keep `monoryx.exe` and `monoryx-updater.exe` in the same directory so companion updates function properly.
 4. Launch `monoryx.exe`. Production builds run with `#![windows_subsystem = "windows"]`, so no background command prompt window opens.
@@ -98,7 +98,7 @@ For portable USB installations or isolated folders:
 
 MONORYX provides universal binaries supporting both Apple Silicon (M1/M2/M3/M4) and Intel x86_64 architectures on macOS 11.0+.
 
-1. Download `monoryx-v1.7.0-macos-universal.dmg` (or architecture tarballs `monoryx-v1.7.0-macos-arm64.tar.gz` / `monoryx-v1.7.0-macos-x64.tar.gz`).
+1. Download `monoryx-v1.8.0-macos-universal.dmg` (or architecture tarballs `monoryx-v1.8.0-macos-arm64.tar.gz` / `monoryx-v1.8.0-macos-x64.tar.gz`).
 2. Double-click the `.dmg` file to mount it.
 3. Drag **MONORYX** into your **Applications** folder.
 4. If Gatekeeper prompts about an unnotarized binary on first launch, right-click `MONORYX.app` in Finder and select **Open**, or clear the quarantine flag via Terminal:
@@ -108,25 +108,30 @@ MONORYX provides universal binaries supporting both Apple Silicon (M1/M2/M3/M4) 
 
 ---
 
-### Method D: Linux (`.deb`, `.rpm`, Installer Script & Tarball)
+### Method D: Linux (`.deb`, `.rpm`, Arch package, Installer Script & Tarball)
 
-MONORYX requires **glibc 2.35 or newer** on Linux (Ubuntu 22.04+, Debian 12+, Fedora, Arch, openSUSE). Linux builds ship on **v1.7.2**, while Windows and macOS remain on **v1.7.0**.
+MONORYX requires **glibc 2.35 or newer** on Linux (Ubuntu 22.04+, Debian 12+, Fedora, Arch, openSUSE). Current builds ship on **v1.8.0** for Windows, Linux, and macOS. Linux package installs update in-app from v1.8.0 onward.
 
 #### Option 1: Debian / Ubuntu / Linux Mint (`.deb`)
-Double-click `monoryx-v1.7.2-linux-x64.deb` in your file manager or install via `apt` so runtime libraries such as `libxkbcommon-x11-0` install automatically:
+Double-click `monoryx-v1.8.0-linux-x64.deb` in your file manager or install via `apt` so runtime libraries such as `libxkbcommon-x11-0` install automatically:
 ```bash
-sudo apt install ./monoryx-v1.7.2-linux-x64.deb
+sudo apt install ./monoryx-v1.8.0-linux-x64.deb
 ```
 
 #### Option 2: Fedora / RHEL / openSUSE (`.rpm`)
-Double-click `monoryx-v1.7.2-linux-x64.rpm` or install via `dnf` / `zypper`:
+Double-click `monoryx-v1.8.0-linux-x64.rpm` or install via `dnf` / `zypper`:
 ```bash
-sudo dnf install ./monoryx-v1.7.2-linux-x64.rpm
+sudo dnf install ./monoryx-v1.8.0-linux-x64.rpm
+```
+
+#### Option 2b: Arch Linux (`.pkg.tar.zst`)
+```bash
+sudo pacman -U monoryx-v1.8.0-linux-x64.pkg.tar.zst
 ```
 
 #### Option 3: Universal One-Line Terminal Install (All Distros)
 ```bash
-curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.2/monoryx-installer-linux.sh | bash
+curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.8.0/monoryx-installer-linux.sh | bash
 ```
 Or download `monoryx-installer-linux.sh` and run:
 ```bash
@@ -135,7 +140,7 @@ chmod +x monoryx-installer-linux.sh
 ```
 The installer automatically:
 - Checks architecture (`x86_64`) and `glibc >= 2.35`.
-- Downloads `monoryx-v1.7.2-linux-x64.tar.gz` and verifies its SHA-256 checksum against `SHA256SUMS.txt`.
+- Downloads `monoryx-v1.8.0-linux-x64.tar.gz` and verifies its SHA-256 checksum against `SHA256SUMS.txt`.
 - Checks required runtime shared libraries (including `libxkbcommon-x11.so.0`, `libX11-xcb.so.1`, `libGL.so.1`, and `libEGL.so.1`) and offers to install missing packages via `apt`, `dnf`, `pacman`, or `zypper`.
 - Installs the binary to `~/.local/bin/monoryx`, adds `~/.local/bin` to your shell `PATH`, installs icons, registers the `monoryx://` URL handler, adds an applications menu entry at `~/.local/share/applications/monoryx.desktop`, creates a `~/Desktop` shortcut when a desktop folder exists, and verifies launch startup.
 
@@ -146,11 +151,11 @@ Useful flags:
 - `--uninstall`: Remove MONORYX cleanly.
 
 #### Option 4: Offline Tarball Install
-1. Download `monoryx-v1.7.2-linux-x64.tar.gz`.
+1. Download `monoryx-v1.8.0-linux-x64.tar.gz`.
 2. Extract the archive into its own folder:
    ```bash
    mkdir -p ~/monoryx-linux
-   tar -xzf monoryx-v1.7.2-linux-x64.tar.gz -C ~/monoryx-linux
+   tar -xzf monoryx-v1.8.0-linux-x64.tar.gz -C ~/monoryx-linux
    cd ~/monoryx-linux
    ```
 3. Run the bundled installer (uses the local binary with no network download) or launch directly:
@@ -347,6 +352,7 @@ The dedicated Worlds manager provides backup and directory inspection tools:
 
 ![Appearance Settings](./assets/screenshots/settings-appearance.png)
 
+- **Background Music**: Toggle ambient music quickly from the `♪` control in navigation or `/music`. Open **Settings** -> **Appearance** -> **Background Music** to switch between built-in mood presets (`Match active theme`, `Aether Drift`, `Winter Chimes`, `Hearthside`, `Midnight Calm`), adjust volume, pause automatically while Minecraft runs, or drop custom `.wav` tracks into `<data_root>/music/`.
 - **Command Palette**: Press `Ctrl+K` (or `Cmd+K` on macOS) anywhere in the application to open the quick launcher palette for instant page navigation, instance switching, and settings access.
 
 ---

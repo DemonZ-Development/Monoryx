@@ -42,7 +42,7 @@ Automated OptiFine installation is deferred to a later release because `optifine
 - If the UI is too large to reach Settings, close MONORYX, open `<data_root>/config.toml` in a text editor, and remove the `font` and `font_scale` lines. MONORYX will fall back to its built-in default font at `100%` scale on next launch.
 
 ### How Do I Re-Read the Release Notes After Closing What's New?
-Click the version pill (`v1.7.0`) in the Sidebar, click the sparkle (`✨`) button in the Top Bar or Icon Rail, go to **Settings -> About -> View Changelog / What's New**, or run `/changelog` in the Command Palette (`Ctrl+K`).
+Click the version pill (`v1.8.0`) in the Sidebar, click the sparkle (`✨`) button in the Top Bar or Icon Rail, go to **Settings -> About -> View Changelog / What's New**, or run `/changelog` in the Command Palette (`Ctrl+K`).
 
 ### Where Are Launcher Logs Stored?
 - **Launcher logs:** `<data_root>/logs/` (click **Settings -> About -> Open Logs Folder**).
@@ -52,7 +52,7 @@ Click the version pill (`v1.7.0`) in the Sidebar, click the sparkle (`✨`) butt
 MONORYX is an open-source project distributed without an expensive commercial EV signing certificate. On Windows, click **More info -> Run anyway** after verifying the SHA-256 checksum from the release page. On macOS, right-click `MONORYX.app` and click **Open**.
 
 ### MONORYX Does Not Open on Linux or No Desktop Shortcut Appeared
-- **Use v1.7.2+:** Earlier `v1.7.0` builds required `GLIBC_2.43`, and `v1.7.1` could miss `libxkbcommon-x11-0` on X11 desktops (such as Debian/XFCE/XRDP), causing an immediate panic on startup (`Library libxkbcommon-x11.so could not be loaded`). Update to **v1.7.2** using the `.deb`, `.rpm`, or updated `monoryx-installer-linux.sh`.
-- **Double-clicking `.sh` in Linux file managers:** Linux desktops like XFCE/Thunar open downloaded `.sh` text files in an editor on double-click rather than executing them. Use `monoryx-v1.7.2-linux-x64.deb` / `.rpm` for GUI click-to-install, or run `bash monoryx-installer-linux.sh` in a terminal.
+- **Use v1.8.0+:** Earlier `v1.7.0` builds required `GLIBC_2.43`, and `v1.7.1` could miss `libxkbcommon-x11-0` on X11 desktops (such as Debian/XFCE/XRDP), causing an immediate panic on startup (`Library libxkbcommon-x11.so could not be loaded`). Update to **v1.8.0** using the `.deb`, `.rpm`, `.pkg.tar.zst`, or `monoryx-installer-linux.sh`.
+- **Double-clicking `.sh` in Linux file managers:** Linux desktops like XFCE/Thunar open downloaded `.sh` text files in an editor on double-click rather than executing them. Use `monoryx-v1.8.0-linux-x64.deb` / `.rpm` for GUI click-to-install, or run `bash monoryx-installer-linux.sh` in a terminal.
 - **Check runtime dependencies & logs:** Run `~/.local/bin/monoryx` (or `/usr/bin/monoryx` for `.deb`/`.rpm`) from a terminal and inspect `~/.local/share/monoryx/logs/` to view any graphics or library errors. On Debian/Ubuntu, ensure `libxkbcommon-x11-0`, `libx11-xcb1`, `libgl1`, and `libgl1-mesa-dri` are installed.
 - **Desktop & PATH:** Re-running `./monoryx-installer-linux.sh` automatically configures `~/.local/bin` in `~/.profile`, creates a `~/Desktop/monoryx.desktop` shortcut when `~/Desktop` exists, and refreshes the applications menu database.

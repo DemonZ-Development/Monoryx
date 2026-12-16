@@ -13,35 +13,36 @@ This guide walks through installing MONORYX, completing first-run setup, and lau
 
 ### Windows
 
-1. Download `MONORYX-Setup-1.7.0.exe` (installer) or `monoryx-v1.7.0-windows-x64.zip` (portable).
+1. Download `MONORYX-Setup-1.8.0.exe` (installer) or `monoryx-v1.8.0-windows-x64.zip` (portable).
 2. Run the setup executable to install per-user without administrator rights, or extract the portable archive anywhere you have write permission.
 3. Optional: check the `.mrpack` file association option during setup so double-clicking Modrinth modpacks opens them directly in MONORYX.
 
 ### macOS
 
-1. Download `monoryx-v1.7.0-macos-universal.dmg`.
+1. Download `monoryx-v1.8.0-macos-universal.dmg` (or architecture tarballs `monoryx-v1.8.0-macos-arm64.tar.gz` / `monoryx-v1.8.0-macos-x64.tar.gz`).
 2. Open the disk image and drag `MONORYX.app` into your `Applications` folder.
 3. If macOS Gatekeeper warns about an unsigned binary on first launch, right-click `MONORYX.app` and select **Open**.
 
-### Linux (v1.7.2)
+### Linux
 
-1. **Debian / Ubuntu / Mint:** Download `monoryx-v1.7.2-linux-x64.deb` and install via Software/GDebi or `sudo apt install ./monoryx-v1.7.2-linux-x64.deb`.
-2. **Fedora / openSUSE:** Download `monoryx-v1.7.2-linux-x64.rpm` and install via `sudo dnf install ./monoryx-v1.7.2-linux-x64.rpm`.
-3. **All Linux distros (`glibc 2.35+`):** Run the standalone installer directly:
+1. **Debian / Ubuntu / Mint:** Download `monoryx-v1.8.0-linux-x64.deb` and install via Software/GDebi or `sudo apt install ./monoryx-v1.8.0-linux-x64.deb`.
+2. **Fedora / openSUSE:** Download `monoryx-v1.8.0-linux-x64.rpm` and install via `sudo dnf install ./monoryx-v1.8.0-linux-x64.rpm`.
+3. **Arch Linux:** Download `monoryx-v1.8.0-linux-x64.pkg.tar.zst` and install via `sudo pacman -U monoryx-v1.8.0-linux-x64.pkg.tar.zst`.
+4. **All Linux distros (`glibc 2.35+`):** Run the standalone installer directly:
    ```bash
-   curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.7.2/monoryx-installer-linux.sh | bash
+   curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.8.0/monoryx-installer-linux.sh | bash
    ```
-4. For manual offline installation, download `monoryx-v1.7.2-linux-x64.tar.gz`, extract it, and run `./install.sh` or `./monoryx`.
+5. For manual offline installation, download `monoryx-v1.8.0-linux-x64.tar.gz`, extract it, and run `./install.sh` or `./monoryx`.
 
 ## First-Run Onboarding & Guided Quest Tour
 
 When you open MONORYX for the first time, the onboarding wizard guides you through three steps:
 
-1. **Welcome & Look:** Preview and pick a color theme (`Aether`, `OLED`, `Emerald`, `Paper`, `Frost`, `Mono`) and choose between the **Classic** or **Studio** home style live.
-2. **Account setup:** Sign in with Microsoft via the Device Code flow (opens `microsoft.com/link` in your browser) or enter an offline username. MONORYX previews a cute companion avatar chosen deterministically from your username.
+1. **Welcome & Look:** Preview and pick a color theme (`Aether` outside December, `Frosted Aurora` December 1–26, plus 12 more dark and light themes) and choose between the **Classic** or **Studio** home style live.
+2. **Account setup:** Sign in with Microsoft via the Device Code flow (opens `microsoft.com/link` in your browser) or enter an offline username. Choose or preview a companion avatar (`Pip`, `Mochi`, `Sprout`, `Lumi`, `Kiko`, `Nori`).
 3. **Performance & Tour:** Accept the hardware-aware automatic RAM recommendation (or enter a custom limit), pick a Windows GPU preference, and optionally keep **Start quick guided tour** checked.
 
-After finishing setup (or on first launch after updating to v1.7.0), your companion opens an interactive spotlight walkthrough across six quests covering **Home**, **Instances**, **Discover**, **Skins**, **Worlds & Files**, and **Settings**. Everything outside the highlighted control blurs softly while a curved pointer arrow guides your eye right to it. Click **Skip** (or press `Esc`) anytime, and replay either wizard later from **Settings -> Launcher** (`Replay Onboarding Wizard` / `Start Guided Avatar Tour`) or `/tour` in the Command Palette (`Ctrl+K`).
+After finishing setup, your companion opens an interactive spotlight walkthrough across six quests covering **Home**, **Instances**, **Discover**, **Skins**, **Worlds & Files**, and **Settings**. Everything outside the highlighted control blurs softly while a curved pointer arrow guides your eye right to it. Click **Skip** (or press `Esc`) anytime, and replay either wizard later from **Settings -> Launcher** (`Replay Onboarding Wizard` / `Start Guided Avatar Tour`) or `/tour` in the Command Palette (`Ctrl+K`).
 
 ## Creating Your First Instance
 

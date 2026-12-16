@@ -37,17 +37,18 @@ MONORYX supports three navigation layouts:
 
 | Theme | Palette Direction |
 | :--- | :--- |
-| **Aether** *(Default for new installs)* | Deep obsidian-slate surfaces (`#0C0E14`) with crisp indigo-blue accent (`#7C9CFF`). |
-| **Obsidian** | Pure OLED near-black surfaces (`#07080A`) with neutral monochrome highlight. |
-| **Emerald** | Deep pine charcoal with vivid emerald accent (`#34D399`). |
-| **Crimson** | Dark volcanic slate with rose-crimson accent (`#F43F5E`). |
-| **Nord** | Arctic polar slate (`#2E3440`) with frost-cyan accent (`#88C0D0`). |
-| **Aurora** | Deep teal-slate with mint-aqua accent. |
-| **Halloween** | Warm pumpkin-amber dark theme with subtle seasonal shell artwork. |
+| **Aether** *(Default outside Dec 1–26)* | Deep obsidian-slate surfaces (`#0C0E14`) with crisp indigo-blue accent (`#7C9CFF`). |
+| **Frosted Aurora** *(Default Dec 1–26)* | Deep navy winter surfaces with ice-cyan accents, frosted glass cards, and optional snowfall. |
 | **Monochrome** | Clean neutral dark gray with bright neutral accent. |
-| **Midnight** | Deep navy-indigo dark surface with soft sky highlight. |
-| **Forest** | Muted woodland slate with soft sage accent. |
-| **Carbon** | Neutral graphite with warm sand-gold highlight. |
+| **Obsidian** | Pure OLED near-black surfaces (`#07080A`) with neutral monochrome highlight. |
+| **Gloss** | Translucent dark slate with crisp specular rim highlights. |
+| **Aurora** | Deep teal-slate with mint-aqua accent. |
+| **Emerald** | Deep pine charcoal with vivid emerald accent (`#34D399`). |
+| **Nord** | Arctic polar slate (`#2E3440`) with frost-cyan accent (`#88C0D0`). |
+| **Crimson** | Dark volcanic slate with rose-crimson accent (`#F43F5E`). |
+| **Halloween** | Warm pumpkin-amber dark theme with seasonal shell artwork. |
+| **Soft Pink** | Muted charcoal slate with soft rose-pink accent. |
+| **Soft Brown** | Warm espresso slate with soft sand-brown accent. |
 
 ### Light Themes
 
@@ -62,7 +63,7 @@ Existing users upgrading from an earlier version keep their previously saved the
 
 - **Custom Accent Color:** Under **Settings -> Appearance -> Custom Accent Color**, click any preset color swatch or open the RGB color picker to override the active theme's accent color. MONORYX calculates WCAG 2.1 relative luminance for your chosen accent color and automatically chooses high-contrast dark or light foreground text on primary buttons, pills, and badges. Click **Reset accent** to return to the theme's built-in accent.
 - **Theme Share Codes (`MXY1:...`):** Click **Copy share code** under **Share Theme** to copy a compact string encoding your active theme, custom accent, UI style, layout, density, and font scale. Paste any `MXY1:...` code from a friend and click **Apply code** to match their setup instantly.
-- **Theme-Dynamic Window & Desktop Icon:** Whenever you switch themes or customize your accent color, MONORYX regenerates its monogram icon in the active palette, updates the running window and taskbar icon live, writes `<data_root>/theme-icon.ico`, and refreshes Windows Desktop and Start Menu shortcuts automatically.
+- **Theme-Dynamic Window & Desktop Icon:** Whenever you switch themes or customize your accent color, MONORYX regenerates its snowflake emblem icon in the active palette, updates the running window and taskbar icon live, writes `<data_root>/theme-icon.ico`, and refreshes Windows Desktop and Start Menu shortcuts automatically.
 
 ## Fonts & Text Scaling
 
@@ -79,3 +80,10 @@ Changing your primary UI font never removes MONORYX's system fallback fonts. Chi
 ### Text Size Scale
 
 Drag the **Text Size Scale** slider from `85%` to `130%` (or click `90%`, `100%`, `115%`, `125%`). MONORYX scales the interface cleanly via `egui` zoom factor and displays a **Live Typography Preview** card right below the slider.
+
+## Background Music
+
+Under **Settings -> Appearance -> Background Music**, MONORYX includes a lightweight ambient synthesizer (`Match active theme`, `Aether Drift`, `Winter Chimes`, `Hearthside`, `Midnight Calm`) plus support for custom `.wav` tracks placed in `<data_root>/music/`:
+
+- **Quick toggle:** Click the `♪` button in navigation or run `/music` in the Command Palette (`Ctrl+K`).
+- **Auto-pause:** Music fades out automatically while Minecraft is running (configurable), during Eco Mode, or optionally when the launcher window loses focus.

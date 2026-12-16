@@ -36,7 +36,8 @@ MONORYX never writes Microsoft access tokens, refresh tokens, or custom CurseFor
 ## Security & Hardening Measures
 
 - **Verified Downloads:** Mojang client JARs, libraries, assets, and Modrinth files verify cryptographic hashes (`SHA-1`, `SHA-512`) before being trusted.
-- **Verified Self-Updates (Windows):** In-app launcher updates validate the official release endpoint, verify the PE executable header (`MZ`), check expected file size, and verify the SHA-256 checksum before launching the updater.
+- **Verified Self-Updates (Windows & Linux):** In-app launcher updates validate the official release endpoint, verify executable/archive magic headers (`MZ` on Windows, Debian `!<arch>`, RPM lead, tar/gzip/zstd), check expected file size, and verify the SHA-256 checksum before applying updates.
+- **Per-Instance Sandbox Mode (Optional):** Enable **Sandbox** in **Edit instance -> Launch options** to launch Linux instances under Bubblewrap (`bwrap`) filesystem isolation and confine `HOME` / strip loader-injection variables on Windows and macOS.
 - **Safe Archive Imports:** Importing `.mrpack` or MONORYX `.zip` exports enforces strict filename/path sanitization (`safe_file_name`) to block directory traversal, and strips dangerous JVM/game injection flags (such as `-javaagent`, `-agentlib`, `-Xbootclasspath`, `--patch-module`, and Log4j overrides) from untrusted instance archives.
 - **Bounded Decoding:** Remote and local image decoding enforces file-size, pixel-dimension, and memory-allocation limits.
 - **No Telemetry or Ad Trackers:** MONORYX only contacts Mojang, Microsoft/Xbox authentication, Modrinth, CurseForge (or its proxy), Adoptium Temurin (when installing managed Java), mclo.gs (only when you explicitly click Upload), and the DemonZ release update endpoint (if auto-check updates is enabled).

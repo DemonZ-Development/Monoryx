@@ -1,3 +1,52 @@
+# MONORYX 1.8.0
+
+Hearthside: in-place Minecraft version upgrades with rollback, 26.x beta support, a default Frosted Aurora winter theme for December installs, optional per-instance sandboxing, in-app Linux updates, species companions with holiday greetings, and a rebuilt Discover, Library, and tour.
+
+> See [INSTALLATION.md](INSTALLATION.md) for platform setup guides and [wiki/Home.md](wiki/Home.md) for launcher documentation.
+
+## Instance Upgrades and 26.x Versions
+
+- **Upgrade Minecraft version in place:** Edit Instance gained a target version picker and compatibility check. The report lists mods already built for the target, mods that will be quarantined, and local mods MONORYX cannot verify. Upgrading keeps worlds and configs untouched, moves incompatible mod jars to `game/.monoryx-quarantine/<target>/`, and records the change in instance history.
+- **Rollback:** "Roll back last upgrade" restores the previous Minecraft and loader versions and returns quarantined mods. Failed upgrades roll back automatically and say so.
+- **Betas:** Version grouping now recognises beta and pre-release builds separately from releases, snapshots, and old versions. Enable "Show betas" on the Instances page or in Settings to list them in creation and upgrade pickers. Loader support is checked live per version, and missing loader builds are reported plainly.
+- **Launch repair:** Play now repairs missing version metadata automatically (reinstalling the loader profile and game files) instead of stopping with a path error. This covers instances whose metadata was never downloaded or was removed.
+- **Java for new version schemes:** The required Java major comes from the version metadata for 26.x releases. The fallback table no longer guesses Java 21 for unknown future schemes.
+
+## Sandbox Mode
+
+- **Optional per-instance sandbox** in Edit Instance, Launch options, plus a "default for new instances" setting. Off by default.
+- **Linux:** Bubblewrap confinement. The game can read system libraries and the MONORYX data folder, and write only inside the instance folder and its sandbox home. Wayland and X11 sockets pass through when present. Network stays shared unless the optional isolation switch is on. Missing Bubblewrap produces a clear install message.
+- **Windows and macOS:** HOME is pointed at the instance sandbox home and injection-prone environment variables are removed (`LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `JAVA_TOOL_OPTIONS`, agent sockets, and secret-looking variables by suffix).
+
+## Linux In-App Updates
+
+- Linux updates now download and install inside the launcher, matching how MONORYX was installed: `.deb` via dpkg, `.rpm` via dnf or rpm, Arch via pacman, all through the system `pkexec` password prompt. Tarball, installer-script, AppImage, and portable installs swap the binary with the companion updater.
+- Packages now ship `monoryx-updater` next to the main binary. The release assets add `monoryx-v1.8.0-linux-x64.pkg.tar.zst` for Arch Linux, with checksums published as usual.
+- SHA-256 verification and official-host filename checks cover Linux package and binary assets the same way they cover Windows assets, and downloaded files must match the expected package magic bytes.
+
+## Frosted Aurora Theme and Companions
+
+- **Frosted Aurora winter theme:** deep navy surfaces with ice-cyan accents, aurora skies, frosted glass cards, and optional gentle snowfall (Settings, Appearance). Fresh installs between December 1 and 26 start with it. Existing users keep their saved theme and get a one-time preview card. Snow pauses in Eco Mode and when the window loses focus.
+- **Background ambient music:** optional gentle built-in ambient synthesizer with four mood presets (`Aether Drift`, `Winter Chimes`, `Hearthside`, `Midnight Calm`) that pair with your active theme by default, plus custom `.wav` playback from `<data_root>/music/`. Configure volume, soundtrack, and auto-pause (while Minecraft runs or when unfocused) in **Settings -> Appearance**, toggle quickly via the navigation `♪` control, or run `/music`.
+- **Species companions:** Pip (cat), Mochi (bunny), Sprout (fox), Lumi (owl), Kiko (bear), and Nori (penguin) replace the single generic avatar in the tour and onboarding. Pick any companion in setup or Settings; existing hash matches stay the suggestion.
+- **Seasonal accessories and greetings:** companions wear a winter beanie through December, a party hat at New Year, and a pumpkin hood on Halloween. Each holiday is greeted once per year on the local date.
+- **Playtime Wrapped:** around New Year, your companion summarizes hours played, most played instance, and favourite server from local playtime records.
+- **Home dashboard:** the selected instance uses its latest screenshot as a thumbnail, the screenshot card fills its frame, and a Recent worlds card lists your three newest saves with a link to Worlds & Files. Quick join servers and secondary actions use a soft accent style so Play stays the one bright control.
+
+## Discover, Library, and Tour
+
+- **Discover:** compatibility and installed badges on result cards, save-to-favourites with a favourites filter, and collection chips for all projects, favourites, the one-click performance pack, and winter shaders.
+- **Library:** sorting by name, size, newest, and updates first; a "Needs attention" filter and badges for mods built for a different Minecraft version; bulk disable for incompatible mods after upgrades.
+- **Tour:** quests now detect real completion (instance exists, mod installed, instance played), persist per quest, and offer "Try it" actions that open the actual dialog, search, or page. Eco Mode disables the spotlight blur effect.
+
+## Memory & Stability
+
+- Linux builds trim the allocator on cache eviction and game launch (`malloc_trim`), matching the existing Windows working-set trim.
+- Settings, About shows live launcher memory use, separate from per-instance game allocation.
+- Windows taskbar and window icons keep persistent icon handles across hide/restore, minimize, and live theme switches.
+
+---
+
 # MONORYX 1.7.2
 
 Linux-only packaging and X11 dependency fix release. Windows and macOS remain on v1.7.0.
