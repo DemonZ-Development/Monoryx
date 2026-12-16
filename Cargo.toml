@@ -1,6 +1,6 @@
 [package]
 name = "monoryx"
-version = "1.7.2"
+version = "1.8.0"
 edition = "2021"
 description = "MONORYX - Minecraft, without the clutter. A lightweight native Minecraft Java Edition launcher."
 authors = ["DemonZDevelopment"]
@@ -56,6 +56,7 @@ rfd = "0.15"
 tar = "0.4"
 flate2 = "1"
 memmap2 = "0.9"
+tinyaudio = "2.0"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"] }
