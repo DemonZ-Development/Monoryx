@@ -21,7 +21,222 @@ pub fn windows_update_kind(filename: &str) -> Option<WindowsUpdateKind> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxAssetKind {
+    Deb,
+    Rpm,
+    Pkg,
+    TarGz,
+    Binary,
+}
+
+#[must_use]
+pub fn detect_linux_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "x64",
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn detect_linux_distro() -> Option<String> {
+    let raw = std::fs::read_to_string("/etc/os-release").ok()?;
+    for line in raw.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("ID=") {
+            let id = rest
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase();
+            if !id.is_empty() {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+#[must_use]
+pub fn detect_linux_distro() -> Option<String> {
+    None
+}
+
+pub fn linux_update_kind(filename: &str, version: &str) -> Option<LinuxAssetKind> {
+    let name = filename.to_ascii_lowercase();
+    if name == "monoryx" || name == "monoryx-update" {
+        return Some(LinuxAssetKind::Binary);
+    }
+    for arch in ["x64", "arm64"] {
+        let deb = format!("monoryx-v{version}-linux-{arch}.deb");
+        let rpm = format!("monoryx-v{version}-linux-{arch}.rpm");
+        let pkg = format!("monoryx-v{version}-linux-{arch}.pkg.tar.zst");
+        let targz = format!("monoryx-v{version}-linux-{arch}.tar.gz");
+        if name == deb {
+            return Some(LinuxAssetKind::Deb);
+        }
+        if name == rpm {
+            return Some(LinuxAssetKind::Rpm);
+        }
+        if name == pkg {
+            return Some(LinuxAssetKind::Pkg);
+        }
+        if name == targz {
+            return Some(LinuxAssetKind::TarGz);
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_update_kind_any(filename: &str) -> Option<LinuxAssetKind> {
+    let name = filename.to_ascii_lowercase();
+    if name == "monoryx" || name == "monoryx-update" {
+        return Some(LinuxAssetKind::Binary);
+    }
+    let rest = name.strip_prefix("monoryx-v")?;
+    for (suffix, kind) in [
+        ("-linux-x64.deb", LinuxAssetKind::Deb),
+        ("-linux-arm64.deb", LinuxAssetKind::Deb),
+        ("-linux-x64.rpm", LinuxAssetKind::Rpm),
+        ("-linux-arm64.rpm", LinuxAssetKind::Rpm),
+        ("-linux-x64.pkg.tar.zst", LinuxAssetKind::Pkg),
+        ("-linux-arm64.pkg.tar.zst", LinuxAssetKind::Pkg),
+        ("-linux-x64.tar.gz", LinuxAssetKind::TarGz),
+        ("-linux-arm64.tar.gz", LinuxAssetKind::TarGz),
+    ] {
+        if let Some(ver) = rest.strip_suffix(suffix) {
+            if semver::Version::parse(ver).is_ok() {
+                return Some(kind);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxInstallMethod {
+    Deb,
+    Rpm,
+    Pacman,
+    AppImage,
+    Portable,
+}
+
+#[must_use]
+pub const fn linux_method_from_probes(
+    appimage: bool,
+    deb: bool,
+    rpm: bool,
+    pacman: bool,
+) -> LinuxInstallMethod {
+    if appimage {
+        LinuxInstallMethod::AppImage
+    } else if deb {
+        LinuxInstallMethod::Deb
+    } else if rpm {
+        LinuxInstallMethod::Rpm
+    } else if pacman {
+        LinuxInstallMethod::Pacman
+    } else {
+        LinuxInstallMethod::Portable
+    }
+}
+
+#[must_use]
+pub const fn linux_format_for_method(method: LinuxInstallMethod) -> &'static str {
+    match method {
+        LinuxInstallMethod::Deb => "deb",
+        LinuxInstallMethod::Rpm => "rpm",
+        LinuxInstallMethod::Pacman => "pkg",
+        LinuxInstallMethod::AppImage => "appimage",
+        LinuxInstallMethod::Portable => "tar.gz",
+    }
+}
+
+#[must_use]
+pub const fn linux_kind_for_method(method: LinuxInstallMethod) -> Option<LinuxAssetKind> {
+    match method {
+        LinuxInstallMethod::Deb => Some(LinuxAssetKind::Deb),
+        LinuxInstallMethod::Rpm => Some(LinuxAssetKind::Rpm),
+        LinuxInstallMethod::Pacman => Some(LinuxAssetKind::Pkg),
+        LinuxInstallMethod::Portable => Some(LinuxAssetKind::TarGz),
+        LinuxInstallMethod::AppImage => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_package_probe(program: &str, args: &[&str]) -> bool {
+    std::process::Command::new(program)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[must_use]
+#[cfg(target_os = "linux")]
+pub fn detect_linux_install_method() -> LinuxInstallMethod {
+    let appimage = std::env::var_os("APPIMAGE").is_some_and(|v| !v.is_empty());
+    let deb = linux_package_probe("dpkg-query", &["-s", "monoryx"]);
+    let rpm = linux_package_probe("rpm", &["-q", "monoryx"]);
+    let pacman = linux_package_probe("pacman", &["-Q", "monoryx"]);
+    linux_method_from_probes(appimage, deb, rpm, pacman)
+}
+
+#[must_use]
+#[cfg(not(target_os = "linux"))]
+pub fn detect_linux_install_method() -> LinuxInstallMethod {
+    LinuxInstallMethod::Portable
+}
+
+#[must_use]
+pub fn update_header_matches(filename: &str, header: &[u8]) -> bool {
+    let name = filename.to_ascii_lowercase();
+    if name.ends_with(".exe") {
+        return header.starts_with(b"MZ");
+    }
+    if name.ends_with(".deb") {
+        return header.starts_with(b"!<arch>");
+    }
+    if name.ends_with(".rpm") {
+        return header.starts_with(&[0xed, 0xab, 0xee, 0xdb]);
+    }
+    if name.ends_with(".pkg.tar.zst") {
+        return header.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]);
+    }
+    if name.ends_with(".tar.gz") {
+        return header.starts_with(&[0x1f, 0x8b]);
+    }
+    if name.ends_with(".dmg") {
+        return header.len() >= 4;
+    }
+    header.starts_with(&[0x7f, b'E', b'L', b'F'])
+        || header.starts_with(&[0xfe, 0xed, 0xfa, 0xcf])
+        || header.starts_with(&[0xcf, 0xfa, 0xed, 0xfe])
+        || header.starts_with(&[0xca, 0xfe, 0xba, 0xbe])
+}
+
+pub fn validated_platform_filename(
+    url: &str,
+    version: &str,
+    platform: &str,
+) -> Result<String, String> {
+    validated_update_filename_inner(url, version, platform)
+}
+
 pub fn validated_update_filename(url: &str, version: &str) -> Result<String, String> {
+    validated_update_filename_inner(url, version, "windows")
+}
+
+fn validated_update_filename_inner(
+    url: &str,
+    version: &str,
+    platform: &str,
+) -> Result<String, String> {
     let parsed = url::Url::parse(url).map_err(|_| "Invalid update URL.".to_string())?;
     let segments: Vec<_> = parsed
         .path_segments()
@@ -57,11 +272,45 @@ pub fn validated_update_filename(url: &str, version: &str) -> Result<String, Str
         _ => return Err("Update asset URL does not match an official MONORYX release.".into()),
     };
     crate::utils::fs::safe_file_name(filename).map_err(|e| e.user_message())?;
-    let kind = windows_update_kind(filename).ok_or("Unsupported update asset.")?;
-    if kind == WindowsUpdateKind::Installer
-        && !filename.eq_ignore_ascii_case(&format!("MONORYX-Setup-{expected_version}.exe"))
-    {
-        return Err("Update installer version does not match the release.".into());
+    #[cfg(target_os = "linux")]
+    let target_arch = detect_linux_arch();
+    #[cfg(not(target_os = "linux"))]
+    let target_arch = "x64";
+    match platform {
+        "windows" => {
+            let kind = windows_update_kind(filename).ok_or("Unsupported update asset.")?;
+            if kind == WindowsUpdateKind::Installer
+                && !filename.eq_ignore_ascii_case(&format!("MONORYX-Setup-{expected_version}.exe"))
+            {
+                return Err("Update installer version does not match the release.".into());
+            }
+        }
+        "linux" => {
+            let kind = linux_update_kind(filename, &expected_version.to_string())
+                .ok_or("Unsupported update asset.")?;
+            if matches!(
+                kind,
+                LinuxAssetKind::Deb
+                    | LinuxAssetKind::Rpm
+                    | LinuxAssetKind::Pkg
+                    | LinuxAssetKind::TarGz
+            ) {
+                let lower = filename.to_ascii_lowercase();
+                let expected_arch_tag = format!("-linux-{target_arch}.");
+                if !lower.contains(&expected_arch_tag) {
+                    return Err("Update package architecture does not match this system.".into());
+                }
+            }
+        }
+        "mac" => {
+            let lower = filename.to_ascii_lowercase();
+            let dmg = format!("monoryx-v{expected_version}-macos-arm64.dmg");
+            let dmg_x64 = format!("monoryx-v{expected_version}-macos-x64.dmg");
+            if lower != "monoryx" && lower != dmg && lower != dmg_x64 && lower != "monoryx-update" {
+                return Err("Unsupported update asset.".into());
+            }
+        }
+        _ => return Err("Unsupported update platform.".into()),
     }
     Ok(filename.to_string())
 }
@@ -163,6 +412,7 @@ struct ReleaseFile {
     version: String,
     download_url: String,
     file_name: Option<String>,
+    file_size: Option<u64>,
     checksum: Option<String>,
     hash_algorithm: Option<String>,
 }
@@ -187,18 +437,89 @@ fn api_sha256(value: Option<&str>, algorithm: Option<&str>) -> Result<Option<Str
         .ok_or_else(|| "The update server published an invalid SHA-256 checksum.".into())
 }
 
-pub(super) fn download_url(platform: &str, version: &semver::Version) -> String {
+pub fn expected_download_url(platform: &str, version: &semver::Version) -> String {
+    if platform == "linux" {
+        download_url_for(
+            platform,
+            version,
+            Some(linux_format_for_method(detect_linux_install_method())),
+        )
+    } else {
+        download_url_for(platform, version, None)
+    }
+}
+
+fn download_url_for(platform: &str, version: &semver::Version, format: Option<&str>) -> String {
     let mut url = url::Url::parse(crate::utils::links::DOWNLOAD_API_URL).unwrap();
-    url.query_pairs_mut()
-        .append_pair("platform", platform)
-        .append_pair("version", &version.to_string());
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("platform", platform)
+            .append_pair("version", &version.to_string());
+        if let Some(format) = format {
+            pairs.append_pair("format", format);
+        }
+    }
     url.into()
 }
 
+fn is_linux_installer_script(filename: &str) -> bool {
+    filename.eq_ignore_ascii_case("monoryx-installer-linux.sh")
+}
+
+fn validated_official_release_filename(url: &str, version: &str) -> Result<String, String> {
+    let parsed = url::Url::parse(url).map_err(|_| "Invalid update URL.".to_string())?;
+    let segments: Vec<_> = parsed
+        .path_segments()
+        .ok_or("Invalid update URL.")?
+        .collect();
+    let expected_version =
+        semver::Version::parse(version).map_err(|_| "Invalid update version.".to_string())?;
+    if parsed.scheme() != "https"
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("Invalid update asset URL.".into());
+    }
+    let filename = match parsed.host_str() {
+        Some("demonz.org") if segments.len() == 3 && segments[..2] == ["api", "downloads"] => {
+            segments[2]
+        }
+        Some("github.com")
+            if segments.len() == 6
+                && segments[0].eq_ignore_ascii_case("DemonZ-Development")
+                && segments[1].eq_ignore_ascii_case("Monoryx")
+                && segments[2..4] == ["releases", "download"]
+                && semver::Version::parse(segments[4].strip_prefix('v').unwrap_or(segments[4]))
+                    .ok()
+                    .as_ref()
+                    == Some(&expected_version) =>
+        {
+            segments[5]
+        }
+        _ => return Err("Update asset URL does not match an official MONORYX release.".into()),
+    };
+    crate::utils::fs::safe_file_name(filename).map_err(|e| e.user_message())?;
+    Ok(filename.to_string())
+}
+
+#[cfg(test)]
 fn update_info(
     response: UpdateResponse,
     current: &str,
     platform: &str,
+) -> Result<LauncherUpdateInfo, String> {
+    update_info_with_method(response, current, platform, detect_linux_install_method())
+}
+
+fn update_info_with_method(
+    response: UpdateResponse,
+    current: &str,
+    platform: &str,
+    linux_method: LinuxInstallMethod,
 ) -> Result<LauncherUpdateInfo, String> {
     if response.project.slug != "monoryx" {
         return Err("The update server returned a different project's metadata.".into());
@@ -240,25 +561,50 @@ fn update_info(
         .filter(|notes| release_version(&notes.version).ok().as_ref() == Some(&latest_version))
         .and_then(|notes| notes.notes)
         .unwrap_or_else(|| "No release notes provided for this update.".into());
-    if platform != "windows" {
+    if platform == "mac" {
         info.download_url = Some(crate::utils::links::PROJECT_URL.into());
     } else if let Some(download) = response.download {
         if let (Some(direct_url), Some(file_name)) = (download.direct_url, download.file_name) {
-            if validated_update_filename(&direct_url, &info.latest_version)? != file_name {
-                return Err("Update filename does not match its release asset URL.".into());
+            if platform == "linux" && is_linux_installer_script(&file_name) {
+                if validated_official_release_filename(&direct_url, &info.latest_version)?
+                    != file_name
+                {
+                    return Err("Update filename does not match its release asset URL.".into());
+                }
+                info.download_url = Some(crate::utils::links::PROJECT_URL.into());
+            } else {
+                if validated_platform_filename(&direct_url, &info.latest_version, platform)?
+                    != file_name
+                {
+                    return Err("Update filename does not match its release asset URL.".into());
+                }
+                let sha256 = api_sha256(
+                    download.checksum.as_deref(),
+                    download.hash_algorithm.as_deref(),
+                )?;
+                let matches_method = platform != "linux"
+                    || linux_update_kind(&file_name, &info.latest_version)
+                        == linux_kind_for_method(linux_method);
+                if matches_method {
+                    let format = if platform == "linux" {
+                        Some(linux_format_for_method(linux_method))
+                    } else {
+                        None
+                    };
+                    info.download_url = Some(download_url_for(platform, &latest_version, format));
+                    info.download_asset = Some(LauncherUpdateAsset {
+                        direct_url,
+                        file_name,
+                        file_size: download.file_size,
+                        sha256,
+                    });
+                } else {
+                    info.download_url = Some(crate::utils::links::PROJECT_URL.into());
+                }
             }
-            let sha256 = api_sha256(
-                download.checksum.as_deref(),
-                download.hash_algorithm.as_deref(),
-            )?;
-            info.download_url = Some(download_url(platform, &latest_version));
-            info.download_asset = Some(LauncherUpdateAsset {
-                direct_url,
-                file_name,
-                file_size: download.file_size,
-                sha256,
-            });
         }
+    } else if platform == "linux" {
+        info.download_url = Some(crate::utils::links::PROJECT_URL.into());
     }
     Ok(info)
 }
@@ -292,17 +638,27 @@ async fn api_json<T: serde::de::DeserializeOwned>(
         .map_err(|e| format!("Invalid update metadata: {e}"))
 }
 
+#[cfg(test)]
 fn file_checksum(
     response: FilesResponse,
     asset: &LauncherUpdateAsset,
     version: &str,
+) -> Result<Option<String>, String> {
+    file_checksum_for_platform(response, asset, version, "windows")
+}
+
+fn file_checksum_for_platform(
+    response: FilesResponse,
+    asset: &LauncherUpdateAsset,
+    version: &str,
+    platform: &str,
 ) -> Result<Option<String>, String> {
     if response.slug != "monoryx" {
         return Err("The update server returned a different project's files.".into());
     }
     let version = release_version(version)?;
     let matching = response.files.into_iter().filter(|file| {
-        file.platform == "windows"
+        file.platform == platform
             && release_version(&file.version).ok().as_ref() == Some(&version)
             && file.download_url == asset.direct_url
             && file.file_name.as_deref() == Some(asset.file_name.as_str())
@@ -319,25 +675,97 @@ fn file_checksum(
     Ok(checksum)
 }
 
-fn api_platform(os: &str) -> &str {
+pub(super) fn api_platform(os: &str) -> &str {
     match os {
         "macos" => "mac",
         os => os,
     }
 }
 
+fn check_linux_query<'a>(
+    current: &'a str,
+    arch: &'a str,
+    format: &'a str,
+    distro: Option<&'a str>,
+) -> Vec<(&'a str, &'a str)> {
+    let mut query = vec![
+        ("current_version", current),
+        ("platform", "linux"),
+        ("arch", arch),
+        ("format", format),
+    ];
+    if let Some(distro) = distro.filter(|d| !d.trim().is_empty()) {
+        query.push(("distro", distro));
+    }
+    query
+}
+
+fn find_linux_file_for_method(
+    response: &FilesResponse,
+    version: &str,
+    method: LinuxInstallMethod,
+    arch: &str,
+) -> Result<Option<LauncherUpdateAsset>, String> {
+    if response.slug != "monoryx" {
+        return Err("The update server returned a different project's files.".into());
+    }
+    let Some(target_kind) = linux_kind_for_method(method) else {
+        return Ok(None);
+    };
+    let expected_version = release_version(version)?;
+    let arch_tag = format!("-linux-{arch}.");
+    for file in &response.files {
+        if file.platform != "linux"
+            || release_version(&file.version).ok().as_ref() != Some(&expected_version)
+        {
+            continue;
+        }
+        let Some(file_name) = file.file_name.as_deref() else {
+            continue;
+        };
+        if !file_name.to_ascii_lowercase().contains(&arch_tag) {
+            continue;
+        }
+        if linux_update_kind(file_name, &expected_version.to_string()) != Some(target_kind) {
+            continue;
+        }
+        if validated_platform_filename(&file.download_url, &expected_version.to_string(), "linux")
+            .ok()
+            .as_deref()
+            != Some(file_name)
+        {
+            continue;
+        }
+        let sha256 = api_sha256(file.checksum.as_deref(), file.hash_algorithm.as_deref())?;
+        return Ok(Some(LauncherUpdateAsset {
+            direct_url: file.download_url.clone(),
+            file_name: file_name.to_string(),
+            file_size: file.file_size,
+            sha256,
+        }));
+    }
+    Ok(None)
+}
+
 pub async fn check_launcher_update(http: &reqwest::Client) -> Result<LauncherUpdateInfo, String> {
     let platform = api_platform(std::env::consts::OS);
-    check_launcher_update_from(
+    let linux_method = detect_linux_install_method();
+    let linux_arch = detect_linux_arch();
+    let linux_distro = detect_linux_distro();
+    check_launcher_update_from_with_linux(
         http,
         crate::utils::links::UPDATE_API_URL,
         crate::utils::links::FILES_API_URL,
         env!("CARGO_PKG_VERSION"),
         platform,
+        linux_method,
+        linux_arch,
+        linux_distro.as_deref(),
     )
     .await
 }
 
+#[cfg(test)]
 async fn check_launcher_update_from(
     http: &reqwest::Client,
     updates_url: &str,
@@ -345,27 +773,73 @@ async fn check_launcher_update_from(
     current: &str,
     platform: &str,
 ) -> Result<LauncherUpdateInfo, String> {
-    let response = api_json(
+    check_launcher_update_from_with_linux(
         http,
         updates_url,
-        &[("current_version", current), ("platform", platform)],
+        files_url,
+        current,
+        platform,
+        LinuxInstallMethod::Deb,
+        "x64",
+        None,
     )
-    .await?;
-    let mut info = update_info(response, current, platform)?;
-    if let Some(asset) = info
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn check_launcher_update_from_with_linux(
+    http: &reqwest::Client,
+    updates_url: &str,
+    files_url: &str,
+    current: &str,
+    platform: &str,
+    linux_method: LinuxInstallMethod,
+    linux_arch: &str,
+    linux_distro: Option<&str>,
+) -> Result<LauncherUpdateInfo, String> {
+    let format = linux_format_for_method(linux_method);
+    let response: UpdateResponse = if platform == "linux" {
+        let query = check_linux_query(current, linux_arch, format, linux_distro);
+        api_json(http, updates_url, &query).await?
+    } else {
+        api_json(
+            http,
+            updates_url,
+            &[("current_version", current), ("platform", platform)],
+        )
+        .await?
+    };
+    let mut info = update_info_with_method(response, current, platform, linux_method)?;
+    if info.has_update && platform == "linux" && info.download_asset.is_none() {
+        if let Ok(files) = api_json::<FilesResponse>(http, files_url, &[]).await {
+            if let Some(asset) =
+                find_linux_file_for_method(&files, &info.latest_version, linux_method, linux_arch)?
+            {
+                let parsed_latest = release_version(&info.latest_version)?;
+                info.download_url = Some(if linux_method == LinuxInstallMethod::Pacman {
+                    asset.direct_url.clone()
+                } else {
+                    download_url_for("linux", &parsed_latest, Some(format))
+                });
+                info.download_asset = Some(asset);
+            }
+        }
+    } else if let Some(asset) = info
         .download_asset
         .as_mut()
         .filter(|asset| asset.sha256.is_none())
     {
         match api_json(http, files_url, &[]).await {
-            Ok(files) => asset.sha256 = file_checksum(files, asset, &info.latest_version)?,
+            Ok(files) => {
+                asset.sha256 =
+                    file_checksum_for_platform(files, asset, &info.latest_version, platform)?
+            }
             Err(error) => tracing::warn!("Could not load release file checksums: {error}"),
         }
     }
     Ok(info)
 }
 
-#[cfg(any(target_os = "windows", test))]
 pub(super) async fn fetch_expected_sha256(
     http: &reqwest::Client,
     url: &str,
@@ -406,49 +880,99 @@ pub(super) async fn fetch_expected_sha256(
     Err("No valid SHA-256 checksum was published for this update. Download was stopped.".into())
 }
 
-pub fn apply_update_and_restart(update_path: &std::path::Path) -> std::io::Result<()> {
+#[cfg(target_os = "linux")]
+fn apply_linux_package(update_path: &std::path::Path, kind: LinuxAssetKind) -> std::io::Result<()> {
+    let (program, args): (&str, Vec<String>) = match kind {
+        LinuxAssetKind::Deb => (
+            "dpkg",
+            vec!["-i".to_string(), update_path.display().to_string()],
+        ),
+        LinuxAssetKind::Rpm => {
+            if std::path::Path::new("/usr/bin/dnf").exists() {
+                (
+                    "dnf",
+                    vec![
+                        "install".to_string(),
+                        "-y".to_string(),
+                        update_path.display().to_string(),
+                    ],
+                )
+            } else {
+                (
+                    "rpm",
+                    vec![
+                        "-U".to_string(),
+                        "--force".to_string(),
+                        update_path.display().to_string(),
+                    ],
+                )
+            }
+        }
+        LinuxAssetKind::Pkg => (
+            "pacman",
+            vec![
+                "-U".to_string(),
+                "--noconfirm".to_string(),
+                update_path.display().to_string(),
+            ],
+        ),
+        LinuxAssetKind::Binary | LinuxAssetKind::TarGz => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Binary update handled by the companion swapper",
+            ))
+        }
+    };
+    let mut cmd = std::process::Command::new("pkexec");
+    cmd.arg(program).args(&args);
+    let status = cmd.status().map_err(|e| {
+        std::io::Error::new(
+            e.kind(),
+            "In-app package updates need polkit (pkexec) for the system password prompt. Install the downloaded package manually, or install bubblewrap/polkit and try again.",
+        )
+    })?;
+    if !status.success() {
+        return Err(std::io::Error::other(
+            "The system package installer did not finish. Nothing was changed; you can retry or install the downloaded package manually.",
+        ));
+    }
+    Ok(())
+}
+
+fn apply_binary_swap(update_path: &std::path::Path) -> std::io::Result<()> {
     let current_exe = std::env::current_exe()?;
-    let current_dir = current_exe
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."));
+    let current_dir_owned;
+    let current_dir = match current_exe.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => {
+            current_dir_owned = std::path::PathBuf::from(".");
+            &current_dir_owned
+        }
+    };
     let pid = std::process::id();
-
-    let file_name = update_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("");
-
     let companion_name = if cfg!(target_os = "windows") {
         "monoryx-updater.exe"
     } else {
         "monoryx-updater"
     };
     let companion = current_dir.join(companion_name);
-
-    let kind = windows_update_kind(file_name).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "Unsupported update asset")
-    })?;
-    if kind == WindowsUpdateKind::Installer {
-        let mut cmd = std::process::Command::new(update_path);
-        cmd.args([
-            "/VERYSILENT",
-            "/SUPPRESSMSGBOXES",
-            "/NORESTART",
-            "/SP-",
-            "/MERGETASKS=\"\"",
-        ]);
-        cmd.spawn()?;
-        std::process::exit(0);
-    }
-
     let updater_exe = if companion.exists() {
         companion
     } else {
-        let temp_updater = std::env::temp_dir().join(format!("monoryx-updater-{pid}.exe"));
+        let suffix = if cfg!(target_os = "windows") {
+            ".exe"
+        } else {
+            ""
+        };
+        let temp_updater = std::env::temp_dir().join(format!("monoryx-updater-{pid}{suffix}"));
         std::fs::copy(&current_exe, &temp_updater)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&temp_updater, std::fs::Permissions::from_mode(0o755));
+        }
         temp_updater
     };
-
     let mut cmd = std::process::Command::new(&updater_exe);
     cmd.current_dir(current_dir)
         .arg("--update-source")
@@ -458,16 +982,180 @@ pub fn apply_update_and_restart(update_path: &std::path::Path) -> std::io::Resul
         .arg("--wait-pid")
         .arg(pid.to_string())
         .arg("--relaunch");
-
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-
     cmd.spawn()?;
     std::process::exit(0);
+}
+
+#[cfg(target_os = "linux")]
+fn extract_linux_tarball_binaries(
+    tarball_path: &std::path::Path,
+) -> std::io::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
+    use std::io::Read as _;
+    use std::os::unix::fs::PermissionsExt;
+
+    let parent = tarball_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let stage_dir = parent.join("extracted");
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    std::fs::create_dir_all(&stage_dir)?;
+
+    let file = std::fs::File::open(tarball_path)?;
+    let gz = flate2::read::GzDecoder::new(file);
+    let mut archive = tar::Archive::new(gz);
+    let mut monoryx_bin: Option<std::path::PathBuf> = None;
+    let mut updater_bin: Option<std::path::PathBuf> = None;
+
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let size = entry.header().size()?;
+        if size == 0 || size > 256 * 1024 * 1024 {
+            continue;
+        }
+        let path = entry.path()?;
+        if path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name != "monoryx" && name != "monoryx-updater" {
+            continue;
+        }
+        let dest = stage_dir.join(name);
+        let mut out = std::fs::File::create(&dest)?;
+        std::io::copy(&mut entry, &mut out)?;
+        out.sync_all()?;
+        drop(out);
+        let mut magic = [0u8; 4];
+        let mut check_f = std::fs::File::open(&dest)?;
+        let n = check_f.read(&mut magic)?;
+        if n < 4 || magic != [0x7f, b'E', b'L', b'F'] {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Extracted Linux update binary has an unexpected file format",
+            ));
+        }
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755))?;
+        if name == "monoryx" {
+            monoryx_bin = Some(dest);
+        } else {
+            updater_bin = Some(dest);
+        }
+    }
+
+    let monoryx = monoryx_bin.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Linux update archive did not contain the monoryx binary",
+        )
+    })?;
+    Ok((monoryx, updater_bin))
+}
+
+#[cfg(target_os = "linux")]
+fn relaunch_linux_after_package_update() {
+    let candidate = std::env::current_exe()
+        .ok()
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| std::path::PathBuf::from("/usr/bin/monoryx"));
+    let mut cmd = std::process::Command::new(&candidate);
+    if let Some(parent) = candidate.parent() {
+        cmd.current_dir(parent);
+    }
+    let _ = cmd.spawn();
+}
+
+pub fn apply_update_and_restart(update_path: &std::path::Path) -> std::io::Result<()> {
+    let file_name = update_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let version = env!("CARGO_PKG_VERSION");
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(kind) = windows_update_kind(file_name) {
+            if kind == WindowsUpdateKind::Installer {
+                let mut cmd = std::process::Command::new(update_path);
+                cmd.args([
+                    "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES",
+                    "/NORESTART",
+                    "/SP-",
+                    "/MERGETASKS=\"\"",
+                ]);
+                cmd.spawn()?;
+                std::process::exit(0);
+            }
+            return apply_binary_swap(update_path);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir_version = update_path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .filter(|v| semver::Version::parse(v).is_ok());
+        let kind = dir_version
+            .and_then(|v| linux_update_kind(file_name, v))
+            .or_else(|| linux_update_kind_any(file_name));
+        if let Some(kind) = kind {
+            match kind {
+                LinuxAssetKind::Binary => return apply_binary_swap(update_path),
+                LinuxAssetKind::TarGz => {
+                    let (monoryx_bin, updater_bin) = extract_linux_tarball_binaries(update_path)?;
+                    if let (Some(new_updater), Ok(current_exe)) =
+                        (updater_bin, std::env::current_exe())
+                    {
+                        if let Some(current_dir) = current_exe.parent() {
+                            let dest_updater = current_dir.join("monoryx-updater");
+                            let _ = std::fs::copy(&new_updater, &dest_updater);
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::set_permissions(
+                                &dest_updater,
+                                std::fs::Permissions::from_mode(0o755),
+                            );
+                        }
+                    }
+                    let _ = std::fs::remove_file(update_path);
+                    return apply_binary_swap(&monoryx_bin);
+                }
+                _ => {
+                    apply_linux_package(update_path, kind)?;
+                    let _ = std::fs::remove_file(update_path);
+                    relaunch_linux_after_package_update();
+                    std::process::exit(0);
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let lower = file_name.to_ascii_lowercase();
+        if lower == "monoryx" || lower == "monoryx-update" {
+            return apply_binary_swap(update_path);
+        }
+    }
+    let _ = version;
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "Unsupported update asset for this platform",
+    ))
 }
 
 #[cfg(test)]
@@ -698,20 +1386,103 @@ mod tests {
     }
 
     #[test]
-    fn non_windows_downloads_open_the_official_platform_picker() {
-        for platform in ["linux", "mac"] {
-            let result = update_info(
-                serde_json::from_value(response("1.6.0")).unwrap(),
-                "1.5.0",
-                platform,
-            )
-            .unwrap();
-            assert_eq!(
-                result.download_url.as_deref(),
-                Some(crate::utils::links::PROJECT_URL)
-            );
-            assert!(result.download_asset.is_none());
-        }
+    fn mac_downloads_open_the_official_platform_picker() {
+        let result = update_info(
+            serde_json::from_value(response("1.6.0")).unwrap(),
+            "1.5.0",
+            "mac",
+        )
+        .unwrap();
+        assert_eq!(
+            result.download_url.as_deref(),
+            Some(crate::utils::links::PROJECT_URL)
+        );
+        assert!(result.download_asset.is_none());
+    }
+
+    #[test]
+    fn linux_downloads_carry_a_validated_package_asset() {
+        let mut value = response("1.6.0");
+        value["platform"] = serde_json::json!("linux");
+        value["download"]["direct_url"] =
+            serde_json::json!("https://github.com/DemonZ-Development/Monoryx/releases/download/v1.6.0/monoryx-v1.6.0-linux-x64.deb");
+        value["download"]["file_name"] = serde_json::json!("monoryx-v1.6.0-linux-x64.deb");
+        value["download"]["checksum"] = serde_json::json!("a".repeat(64));
+        let result = update_info_with_method(
+            serde_json::from_value(value).unwrap(),
+            "1.5.0",
+            "linux",
+            LinuxInstallMethod::Deb,
+        )
+        .unwrap();
+        assert!(result.has_update);
+        let asset = result.download_asset.expect("linux asset");
+        assert_eq!(asset.file_name, "monoryx-v1.6.0-linux-x64.deb");
+        assert_eq!(asset.sha256.as_deref(), Some("a".repeat(64).as_str()));
+        assert!(result.download_url.unwrap().contains("platform=linux"));
+        assert!(validated_platform_filename(
+            "https://demonz.org/api/downloads/monoryx-v1.6.0-linux-x64.rpm",
+            "1.6.0",
+            "linux",
+        )
+        .is_ok());
+        assert!(validated_platform_filename(
+            "https://demonz.org/api/downloads/monoryx-v1.6.0-linux-x64.tar.gz",
+            "1.6.0",
+            "linux",
+        )
+        .is_ok());
+        assert!(validated_platform_filename(
+            "https://github.com/DemonZ-Development/Monoryx/releases/download/v1.6.0/monoryx-v1.5.0-linux-x64.deb",
+            "1.6.0",
+            "linux",
+        )
+        .is_err());
+        assert!(update_header_matches("x.deb", b"!<arch>\n"));
+        assert!(update_header_matches("x.rpm", &[0xed, 0xab, 0xee, 0xdb]));
+        assert!(update_header_matches(
+            "x.pkg.tar.zst",
+            &[0x28, 0xb5, 0x2f, 0xfd]
+        ));
+        assert!(update_header_matches("x.tar.gz", &[0x1f, 0x8b, 0x08, 0x00]));
+        assert!(update_header_matches("monoryx", &[0x7f, b'E', b'L', b'F']));
+        assert!(!update_header_matches("x.deb", b"MZxxxx"));
+        assert_eq!(
+            linux_update_kind_any("monoryx-v1.9.0-linux-x64.deb"),
+            Some(LinuxAssetKind::Deb)
+        );
+        assert_eq!(
+            linux_update_kind_any("monoryx-v1.9.0-linux-x64.tar.gz"),
+            Some(LinuxAssetKind::TarGz)
+        );
+        assert_eq!(
+            linux_method_from_probes(true, true, false, false),
+            LinuxInstallMethod::AppImage
+        );
+        assert_eq!(
+            linux_method_from_probes(false, false, true, true),
+            LinuxInstallMethod::Rpm
+        );
+
+        let mut sh_fallback = response("1.6.0");
+        sh_fallback["platform"] = serde_json::json!("linux");
+        sh_fallback["download"]["direct_url"] = serde_json::json!(
+            "https://github.com/DemonZ-Development/Monoryx/releases/download/v1.6.0/monoryx-installer-linux.sh"
+        );
+        sh_fallback["download"]["file_name"] = serde_json::json!("monoryx-installer-linux.sh");
+        let fallback_res = update_info_with_method(
+            serde_json::from_value(sh_fallback).unwrap(),
+            "1.5.0",
+            "linux",
+            LinuxInstallMethod::Pacman,
+        )
+        .unwrap();
+        assert!(fallback_res.has_update);
+        assert!(fallback_res.download_asset.is_none());
+        assert_eq!(
+            fallback_res.download_url.as_deref(),
+            Some(crate::utils::links::PROJECT_URL)
+        );
     }
 
     fn files(asset: &LauncherUpdateAsset) -> serde_json::Value {
@@ -874,26 +1645,35 @@ mod tests {
             ),
             (
                 "linux",
-                "/updates?current_version=1.5.0&platform=linux",
+                "/updates?current_version=1.5.0&platform=linux&arch=x64&format=deb",
                 "linux",
             ),
         ] {
             let mut value = response("1.6.0");
             value["platform"] = serde_json::json!(returned);
             value["download"]["checksum"] = serde_json::json!("a".repeat(64));
+            if returned == "linux" {
+                value["download"]["file_name"] = serde_json::json!("monoryx-v1.6.0-linux-x64.deb");
+                value["download"]["direct_url"] = serde_json::json!(
+                    "https://github.com/DemonZ-Development/Monoryx/releases/download/v1.6.0/monoryx-v1.6.0-linux-x64.deb"
+                );
+            }
             let (base, task) = serve(vec![(path, "200 OK", value.to_string())]).await;
             let client = reqwest::Client::builder().no_proxy().build().unwrap();
-            let result = check_launcher_update_from(
+            let result = check_launcher_update_from_with_linux(
                 &client,
                 &format!("{base}/updates"),
                 "http://127.0.0.1:1/files",
                 "1.5.0",
                 api_platform(os),
+                LinuxInstallMethod::Deb,
+                "x64",
+                None,
             )
             .await
             .unwrap();
             assert!(result.has_update);
-            if os == "windows" {
+            if os == "windows" || os == "linux" {
                 assert!(result.download_asset.is_some());
             } else {
                 assert_eq!(
@@ -903,6 +1683,51 @@ mod tests {
             }
             task.await.unwrap();
         }
+
+        let mut sh_value = response("1.6.0");
+        sh_value["platform"] = serde_json::json!("linux");
+        sh_value["download"]["file_name"] = serde_json::json!("monoryx-installer-linux.sh");
+        sh_value["download"]["direct_url"] = serde_json::json!(
+            "https://github.com/DemonZ-Development/Monoryx/releases/download/v1.6.0/monoryx-installer-linux.sh"
+        );
+        let files_value = serde_json::json!({
+            "slug": "monoryx",
+            "files": [{
+                "platform": "linux",
+                "version": "1.6.0",
+                "download_url": "https://github.com/DemonZ-Development/Monoryx/releases/download/v1.6.0/monoryx-v1.6.0-linux-x64.pkg.tar.zst",
+                "file_name": "monoryx-v1.6.0-linux-x64.pkg.tar.zst",
+                "file_size": 123456,
+                "checksum": "d".repeat(64),
+                "hash_algorithm": "SHA-256"
+            }]
+        });
+        let (base, task) = serve(vec![
+            (
+                "/updates?current_version=1.5.0&platform=linux&arch=x64&format=pkg",
+                "200 OK",
+                sh_value.to_string(),
+            ),
+            ("/files", "200 OK", files_value.to_string()),
+        ])
+        .await;
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let pkg_result = check_launcher_update_from_with_linux(
+            &client,
+            &format!("{base}/updates"),
+            &format!("{base}/files"),
+            "1.5.0",
+            "linux",
+            LinuxInstallMethod::Pacman,
+            "x64",
+            None,
+        )
+        .await
+        .unwrap();
+        let pkg_asset = pkg_result.download_asset.expect("pacman pkg asset");
+        assert_eq!(pkg_asset.file_name, "monoryx-v1.6.0-linux-x64.pkg.tar.zst");
+        assert_eq!(pkg_asset.sha256.as_deref(), Some("d".repeat(64).as_str()));
+        task.await.unwrap();
     }
 
     #[tokio::test]
