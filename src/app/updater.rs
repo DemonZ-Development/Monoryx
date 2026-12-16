@@ -1022,20 +1022,23 @@ fn extract_linux_tarball_binaries(
         if size == 0 || size > 256 * 1024 * 1024 {
             continue;
         }
-        let path = entry.path()?;
-        if path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
+        let binary_name = {
+            let path = entry.path()?;
+            if path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name != "monoryx" && name != "monoryx-updater" {
+                continue;
+            }
+            name.to_string()
         };
-        if name != "monoryx" && name != "monoryx-updater" {
-            continue;
-        }
-        let dest = stage_dir.join(name);
+        let dest = stage_dir.join(&binary_name);
         let mut out = std::fs::File::create(&dest)?;
         std::io::copy(&mut entry, &mut out)?;
         out.sync_all()?;
@@ -1050,7 +1053,7 @@ fn extract_linux_tarball_binaries(
             ));
         }
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755))?;
-        if name == "monoryx" {
+        if binary_name == "monoryx" {
             monoryx_bin = Some(dest);
         } else {
             updater_bin = Some(dest);
@@ -1119,18 +1122,19 @@ pub fn apply_update_and_restart(update_path: &std::path::Path) -> std::io::Resul
                 LinuxAssetKind::Binary => return apply_binary_swap(update_path),
                 LinuxAssetKind::TarGz => {
                     let (monoryx_bin, updater_bin) = extract_linux_tarball_binaries(update_path)?;
-                    if let (Some(new_updater), Ok(current_exe)) =
-                        (updater_bin, std::env::current_exe())
-                    {
-                        if let Some(current_dir) = current_exe.parent() {
-                            let dest_updater = current_dir.join("monoryx-updater");
-                            let _ = std::fs::copy(&new_updater, &dest_updater);
-                            use std::os::unix::fs::PermissionsExt;
-                            let _ = std::fs::set_permissions(
-                                &dest_updater,
-                                std::fs::Permissions::from_mode(0o755),
-                            );
-                        }
+                    if let (Some(new_updater), Some(current_dir)) = (
+                        updater_bin,
+                        std::env::current_exe()
+                            .ok()
+                            .and_then(|p| p.parent().map(std::path::Path::to_path_buf)),
+                    ) {
+                        let dest_updater = current_dir.join("monoryx-updater");
+                        let _ = std::fs::copy(&new_updater, &dest_updater);
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = std::fs::set_permissions(
+                            &dest_updater,
+                            std::fs::Permissions::from_mode(0o755),
+                        );
                     }
                     let _ = std::fs::remove_file(update_path);
                     return apply_binary_swap(&monoryx_bin);
