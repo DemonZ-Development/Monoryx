@@ -2,10 +2,11 @@ use crate::app::state::AppState;
 use crate::instance::config::LoaderKind;
 use crate::ui::components::{
     badge, badge_warning, card_frame, empty_state, field_label, hover_card_frame,
-    open_folder_split_button, page_header, primary_button, secondary_button, step_rail,
+    open_folder_split_button, page_header, primary_button, secondary_button, square_button,
+    step_rail, Tone,
 };
-use crate::ui::theme::palette;
-use egui::{CornerRadius, RichText, Stroke};
+use crate::ui::theme::{control_corner, palette};
+use egui::{Color32, CornerRadius, RichText, Stroke};
 
 pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
     page_header(
@@ -14,7 +15,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         "Keep each Minecraft version, its worlds, and its mods together.",
     );
     ui.horizontal(|ui| {
-        let new_btn = primary_button(ui, "+ New instance");
+        let new_btn = square_button(ui, "+ New instance", Tone::Accent);
         crate::ui::tour::register_anchor(
             ui.ctx(),
             crate::ui::tour::TourAnchor::InstancesNew,
@@ -24,45 +25,63 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             open_new_dialog(state);
         }
         ui.menu_button("Import", |ui| {
-            if ui.button("Modrinth pack (.mrpack)").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Modrinth Modpack", &["mrpack"])
-                    .pick_file()
+            crate::ui::components::styled_menu(ui, |ui| {
+                if crate::ui::components::menu_item_button(ui, "Modrinth pack (.mrpack)", false)
+                    .clicked()
                 {
-                    state.global_status = "Importing modpack...".to_string();
-                    crate::app::tasks::install_pack_file(state, path);
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Modrinth Modpack", &["mrpack"])
+                        .pick_file()
+                    {
+                        state.global_status = "Importing modpack...".to_string();
+                        crate::app::tasks::install_pack_file(state, path);
+                    }
+                    ui.close();
                 }
-                ui.close();
-            }
-            if ui.button("MONORYX archive (.zip)").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("MONORYX export", &["zip"])
-                    .pick_file()
+                if crate::ui::components::menu_item_button(ui, "MONORYX archive (.zip)", false)
+                    .clicked()
                 {
-                    let manager = state.instances.clone();
-                    let tx = state.tx.clone();
-                    let ctx = state.egui_ctx.clone();
-                    state.notify("Importing local instance archive...");
-                    state.spawn(async move {
-                        let result = tokio::task::spawn_blocking(move || {
-                            crate::instance::export::import_instance_export(&manager, &path)
-                                .map(|report| crate::app::events::ImportedInstance {
-                                    id: report.config.id,
-                                    stripped_args: report.stripped_args,
-                                })
-                                .map_err(|error| error.user_message())
-                        })
-                        .await
-                        .unwrap_or_else(|error| Err(error.to_string()));
-                        let _ = tx.send(crate::app::events::AppEvent::InstanceImported(result));
-                        ctx.request_repaint();
-                    });
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("MONORYX export", &["zip"])
+                        .pick_file()
+                    {
+                        let manager = state.instances.clone();
+                        let tx = state.tx.clone();
+                        let ctx = state.egui_ctx.clone();
+                        state.notify("Importing local instance archive...");
+                        state.spawn(async move {
+                            let result = tokio::task::spawn_blocking(move || {
+                                crate::instance::export::import_instance_export(&manager, &path)
+                                    .map(|report| crate::app::events::ImportedInstance {
+                                        id: report.config.id,
+                                        stripped_args: report.stripped_args,
+                                    })
+                                    .map_err(|error| error.user_message())
+                            })
+                            .await
+                            .unwrap_or_else(|error| Err(error.to_string()));
+                            let _ = tx.send(crate::app::events::AppEvent::InstanceImported(result));
+                            ctx.request_repaint();
+                        });
+                    }
+                    ui.close();
                 }
-                ui.close();
-            }
+            });
         });
         if ui
             .checkbox(&mut state.show_snapshots, "Show snapshots")
+            .changed()
+        {
+            state.new_draft.versions = state.selected_version_list();
+            state.save_config();
+        }
+        if ui
+            .checkbox(
+                &mut state.show_betas,
+                RichText::new("Show betas")
+                    .size(11.5)
+                    .color(palette(ui.ctx()).text2),
+            )
             .changed()
         {
             state.new_draft.versions = state.selected_version_list();
@@ -83,69 +102,87 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         state.ensure_instance_icon(&inst.id);
 
         hover_card_frame(ui, &inst.id, |ui| {
+            let banner_w = ui.available_width();
+            let (banner_rect, _) =
+                ui.allocate_exact_size(egui::vec2(banner_w, 116.0), egui::Sense::hover());
+            let banner_painter = ui.painter().with_clip_rect(banner_rect);
+            crate::ui::components::draw_instance_banner(
+                &banner_painter,
+                banner_rect,
+                &inst.id,
+                &inst.name,
+                &inst.banner_style,
+                CornerRadius::same(10),
+            );
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if let Some(tex) = state.instance_icons.get(&inst.id) {
-                    ui.add(
-                        egui::Image::new((tex.id(), egui::vec2(36.0, 36.0)))
-                            .corner_radius(CornerRadius::same(8)),
-                    );
-                } else {
-                    crate::ui::components::render_instance_thumbnail(
-                        ui,
-                        36.0,
-                        &inst.name,
-                        inst.loader_badge(),
-                        is_selected,
-                    );
-                }
-                ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&inst.name).size(17.0).strong().color(p.text));
-                        if inst.pinned {
-                            ui.label(RichText::new("★").size(14.0).color(p.accent));
-                        }
-                        if is_selected {
-                            crate::ui::components::badge_accent(ui, "Active");
-                        }
-                        if boost_on {
-                            crate::ui::components::badge_boost(ui, "Eco Mode");
-                        }
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        badge(ui, &format!("MC {}", inst.minecraft_version));
-                        badge(ui, inst.loader_badge());
-                        if inst.loader != LoaderKind::Custom && !inst.loader_version.is_empty() {
-                            badge(ui, &inst.loader_version);
-                        }
-
-                        match state.instance_readiness(&inst) {
-                            crate::instance::Readiness::Ready => {}
-                            crate::instance::Readiness::Installing => {
-                                badge(ui, "Installing");
-                            }
-                            crate::instance::Readiness::NotDownloaded => {
-                                badge_warning(ui, "Not downloaded");
-                            }
-                        }
-                        badge(
-                            ui,
-                            &format!(
-                                "{} mods",
-                                state.mod_counts.get(&inst.id).copied().unwrap_or(0)
-                            ),
+                ui.horizontal_top(|ui| {
+                    if let Some(tex) = state.instance_icons.get(&inst.id) {
+                        ui.add(
+                            egui::Image::new((tex.id(), egui::vec2(36.0, 36.0)))
+                                .corner_radius(CornerRadius::same(8)),
                         );
-                        let ram_text = if boost_on
-                            && inst.memory_max_mb == crate::utils::system::default_max_memory_mb()
-                        {
-                            format!(
-                                "{} MB (Eco Mode)",
-                                crate::utils::system::default_boost_max_memory_mb()
-                            )
-                        } else {
-                            format!("{} MB RAM", inst.memory_max_mb)
-                        };
-                        badge(ui, &ram_text);
+                    } else {
+                        crate::ui::components::render_instance_thumbnail(
+                            ui,
+                            36.0,
+                            &inst.name,
+                            inst.loader_badge(),
+                            is_selected,
+                        );
+                    }
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.set_width((banner_w - 170.0).max(160.0));
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&inst.name).size(17.0).strong().color(p.text));
+                            if inst.pinned {
+                                ui.label(RichText::new("★").size(14.0).color(p.accent));
+                            }
+                            if is_selected {
+                                crate::ui::components::badge_accent(ui, "Active");
+                            }
+                            if boost_on {
+                                crate::ui::components::badge_boost(ui, "Eco Mode");
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            badge(ui, &format!("MC {}", inst.minecraft_version));
+                            badge(ui, inst.loader_badge());
+                            if inst.loader != LoaderKind::Custom && !inst.loader_version.is_empty()
+                            {
+                                badge(ui, &inst.loader_version);
+                            }
+
+                            match state.instance_readiness(&inst) {
+                                crate::instance::Readiness::Ready => {}
+                                crate::instance::Readiness::Installing => {
+                                    badge(ui, "Installing");
+                                }
+                                crate::instance::Readiness::NotDownloaded => {
+                                    badge_warning(ui, "Not downloaded");
+                                }
+                            }
+                            badge(
+                                ui,
+                                &format!(
+                                    "{} mods",
+                                    state.mod_counts.get(&inst.id).copied().unwrap_or(0)
+                                ),
+                            );
+                            let ram_text = if boost_on
+                                && inst.memory_max_mb
+                                    == crate::utils::system::default_max_memory_mb()
+                            {
+                                format!(
+                                    "{} MB (Eco Mode)",
+                                    crate::utils::system::default_boost_max_memory_mb()
+                                )
+                            } else {
+                                format!("{} MB RAM", inst.memory_max_mb)
+                            };
+                            badge(ui, &ram_text);
+                        });
                     });
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -153,12 +190,26 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         let btn = egui::Button::new(RichText::new("RUNNING").strong().color(p.ok))
                             .fill(p.elevated2)
                             .stroke(Stroke::new(1.0_f32, p.border))
-                            .corner_radius(CornerRadius::same(8));
+                            .corner_radius(control_corner(ui.ctx()));
                         ui.add_enabled(false, btn);
                     } else if ui
                         .add(
-                            egui::Button::new(RichText::new("Play").strong().color(p.accent_text))
-                                .fill(p.accent)
+                            egui::Button::new(RichText::new("Play").strong().color(p.accent))
+                                .fill(Color32::from_rgba_unmultiplied(
+                                    p.accent.r(),
+                                    p.accent.g(),
+                                    p.accent.b(),
+                                    34,
+                                ))
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    Color32::from_rgba_unmultiplied(
+                                        p.accent.r(),
+                                        p.accent.g(),
+                                        p.accent.b(),
+                                        135,
+                                    ),
+                                ))
                                 .corner_radius(CornerRadius::same(8)),
                         )
                         .clicked()
@@ -193,18 +244,29 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     "Open Folder",
                 );
                 ui.menu_button("More", |ui| {
-                    if ui.button("Duplicate").clicked() {
-                        state.duplicate_instance(inst.clone());
-                        ui.close();
-                    }
-                    if ui.button("Repair files").clicked() {
-                        state.global_status = "Repairing...".to_string();
-                        crate::app::tasks::repair_instance(state, inst.id.clone());
-                    }
-                    if crate::ui::components::danger_button(ui, "Delete instance").clicked() {
-                        state.confirm_delete = Some(inst.id.clone());
-                        state.confirm_title = format!("Delete \"{}\"?", inst.name);
-                    }
+                    crate::ui::components::styled_menu(ui, |ui| {
+                        if crate::ui::components::menu_item_button(ui, "Duplicate instance", false)
+                            .clicked()
+                        {
+                            state.duplicate_instance(inst.clone());
+                            ui.close();
+                        }
+                        if crate::ui::components::menu_item_button(ui, "Repair files", false)
+                            .clicked()
+                        {
+                            state.global_status = "Repairing...".to_string();
+                            crate::app::tasks::repair_instance(state, inst.id.clone());
+                            ui.close();
+                        }
+                        ui.separator();
+                        if crate::ui::components::menu_item_button(ui, "Delete instance…", true)
+                            .clicked()
+                        {
+                            state.confirm_delete = Some(inst.id.clone());
+                            state.confirm_title = format!("Delete \"{}\"?", inst.name);
+                            ui.close();
+                        }
+                    });
                 });
             });
         });

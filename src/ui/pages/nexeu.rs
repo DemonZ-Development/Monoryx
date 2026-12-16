@@ -20,6 +20,14 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         "Nexeu Servers",
         "Server controls, console and backups in one place.",
     );
+    if state.nexeu.overview.is_none()
+        && !state.nexeu.loading
+        && !state.nexeu.auto_connect_attempted
+        && !state.nexeu.api_key.trim().is_empty()
+    {
+        state.nexeu.auto_connect_attempted = true;
+        state.nexeu_refresh();
+    }
     if state.nexeu.overview.is_none() {
         card_frame(ui, |ui| {
             ui.label(
@@ -28,15 +36,18 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                     .strong()
                     .color(p.text),
             );
-            ui.label(RichText::new("Enter a client API key from the Nexeu game panel. It stays in memory until you disconnect or close MONORYX.").color(p.text2));
+            ui.label(RichText::new("Enter a client API key from the Nexeu game panel. It is saved in your operating system's credential store and remembered on this device until you disconnect.").color(p.text2));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.add(
+                let key_edit = ui.add(
                     egui::TextEdit::singleline(&mut state.nexeu.api_key)
                         .password(true)
                         .hint_text("Full client API key")
                         .desired_width(380.0),
                 );
+                if key_edit.lost_focus() {
+                    state.nexeu_remember_key();
+                }
                 if ui
                     .add_enabled(!state.nexeu.loading, egui::Button::new("Connect"))
                     .clicked()
@@ -71,11 +82,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             state.nexeu_refresh();
         }
         if ui.button("Disconnect").clicked() {
-            let generation = state.nexeu.generation.wrapping_add(1);
-            state.nexeu = crate::nexeu::Session {
-                generation,
-                ..Default::default()
-            };
+            state.nexeu_disconnect();
         }
         if state.nexeu.loading {
             ui.spinner();
@@ -125,7 +132,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                             if selected { 1.5_f32 } else { 1.0_f32 },
                             if selected { p.accent } else { p.border },
                         ))
-                        .corner_radius(CornerRadius::same(9))
+                        .corner_radius(CornerRadius::same(12))
                         .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             ui.set_min_width(sidebar_width - 24.0);
@@ -237,7 +244,7 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 egui::Frame::new()
                     .fill(p.bg)
                     .stroke(Stroke::new(1.0_f32, p.border))
-                    .corner_radius(CornerRadius::same(7))
+                    .corner_radius(CornerRadius::same(10))
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()

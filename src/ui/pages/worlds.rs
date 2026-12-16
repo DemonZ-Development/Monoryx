@@ -279,24 +279,28 @@ fn world_panel(state: &mut AppState, ui: &mut egui::Ui) {
             panel_heading(ui, "Your worlds", state.worlds.snapshot.worlds.len());
             ui.add_enabled_ui(!state.worlds.busy && !world_is_running(state), |ui| {
                 ui.menu_button("Import world", |ui| {
-                    if ui
-                        .button("From folder…")
-                        .on_hover_text(
-                            "Import a world folder, an extracted map folder, or a saves folder",
+                    crate::ui::components::styled_menu(ui, |ui| {
+                        if crate::ui::components::menu_item_button(ui, "From folder…", false)
+                            .on_hover_text(
+                                "Import a world folder, an extracted map folder, or a saves folder",
+                            )
+                            .clicked()
+                        {
+                            import_world_folder(state);
+                            ui.close();
+                        }
+                        if crate::ui::components::menu_item_button(
+                            ui,
+                            "From archive (.zip)…",
+                            false,
                         )
-                        .clicked()
-                    {
-                        import_world_folder(state);
-                        ui.close();
-                    }
-                    if ui
-                        .button("From archive (.zip)…")
                         .on_hover_text("Import a zipped Minecraft world or world backup")
                         .clicked()
-                    {
-                        import_world_archive(state);
-                        ui.close();
-                    }
+                        {
+                            import_world_archive(state);
+                            ui.close();
+                        }
+                    });
                 });
             });
         });

@@ -27,6 +27,8 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                     ui.add_space(4.0);
                     changelog_button(state, ui, theme);
                     ui.add_space(4.0);
+                    music_button(state, ctx, ui, theme);
+                    ui.add_space(4.0);
                     if ctx.available_rect().width() >= 1180.0 {
                         search_pill(state, ui, theme);
                     }
@@ -42,6 +44,9 @@ fn brand(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, theme: Pa
         crate::ui::components::draw_glowing_bat(ui.painter(), bat_rect.center(), theme.accent);
         ui.add_space(2.0);
     }
+    let (mark_rect, _) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+    crate::ui::components::draw_logo_mark(ui.painter(), mark_rect);
+    ui.add_space(6.0);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(96.0, 24.0), egui::Sense::click());
     ui.painter().text(
         rect.left_center(),
@@ -318,32 +323,93 @@ fn more_menu(state: &mut AppState, ui: &mut egui::Ui, theme: Palette, hidden: &[
     ui.menu_button(
         RichText::new("More ⏷").size(13.0).color(title_color),
         |ui| {
-            ui.set_min_width(216.0);
-            for &page in hidden {
-                let selected = state.page == page;
-                let label = format!("{}  {}", super::page_icon(page), page.label());
-                if ui.selectable_label(selected, label).clicked() {
-                    state.set_page(page);
+            crate::ui::components::styled_menu(ui, |ui| {
+                ui.set_min_width(216.0);
+                for &page in hidden {
+                    let selected = state.page == page;
+                    let label = format!("{}  {}", super::page_icon(page), page.label());
+                    if ui.selectable_label(selected, label).clicked() {
+                        state.set_page(page);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if crate::ui::components::menu_item_button(ui, "What's New (Changelog)", false)
+                    .clicked()
+                {
+                    crate::ui::changelog::open_whats_new(state);
                     ui.close();
                 }
-            }
-            ui.separator();
-            if ui.button("✨  What's New (Changelog)").clicked() {
-                crate::ui::changelog::open_whats_new(state);
-                ui.close();
-            }
-            if ui.button("Switch to icon rail").clicked() {
-                state.config.ui_layout = crate::config::UiLayout::Rail;
-                state.save_config();
-                ui.close();
-            }
-            if ui.button("Switch to sidebar layout").clicked() {
-                state.config.ui_layout = crate::config::UiLayout::Sidebar;
-                state.save_config();
-                ui.close();
-            }
+                if crate::ui::components::menu_item_button(ui, "Switch to icon rail", false)
+                    .clicked()
+                {
+                    state.config.ui_layout = crate::config::UiLayout::Rail;
+                    state.save_config();
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(ui, "Switch to sidebar layout", false)
+                    .clicked()
+                {
+                    state.config.ui_layout = crate::config::UiLayout::Sidebar;
+                    state.save_config();
+                    ui.close();
+                }
+            });
         },
     );
+}
+
+fn music_button(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui, theme: Palette) {
+    let active = state.is_music_playing_now(ctx);
+    let enabled = state.config.music_enabled;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(8), theme.hover);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let icon = "♪";
+    let color = if active {
+        theme.accent
+    } else if enabled {
+        theme.text2
+    } else {
+        theme.muted
+    };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        egui::FontId::proportional(14.5),
+        color,
+    );
+    if !enabled {
+        let inset = 7.0;
+        ui.painter().line_segment(
+            [
+                egui::pos2(rect.left() + inset, rect.bottom() - inset),
+                egui::pos2(rect.right() - inset, rect.top() + inset),
+            ],
+            Stroke::new(1.5_f32, theme.muted),
+        );
+    }
+    crate::ui::components::focus_ring(ui, &response, "Background music");
+    let tip = if active {
+        format!(
+            "Music playing: {} — click to mute (right-click for settings)",
+            state.active_music_label()
+        )
+    } else if enabled {
+        "Background music paused — click to mute (right-click for settings)".to_string()
+    } else {
+        "Background music muted — click to play (right-click for settings)".to_string()
+    };
+    if response.secondary_clicked() {
+        crate::ui::pages::settings::show_appearance(ctx);
+        state.set_page(Page::Settings);
+    } else if response.on_hover_text(tip).clicked() {
+        state.toggle_music();
+    }
 }
 
 fn changelog_button(state: &mut AppState, ui: &mut egui::Ui, theme: Palette) {

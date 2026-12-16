@@ -35,10 +35,11 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
 
     let before = preferences_signature(state);
     let tab_id = egui::Id::new("settings-tab");
-    let mut tab = ctx.data_mut(|data| {
+    let prev_tab = ctx.data_mut(|data| {
         data.get_temp::<SettingsTab>(tab_id)
             .unwrap_or(SettingsTab::Launcher)
     });
+    let mut tab = prev_tab;
     let tabs = [
         (SettingsTab::Launcher, "Launcher"),
         (SettingsTab::Appearance, "Appearance"),
@@ -75,6 +76,17 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
         SettingsTab::Runtime => runtime_settings(state, ctx, ui),
         SettingsTab::Discord => discord_settings(state, ui),
         SettingsTab::About => about_settings(state, ui),
+    }
+    if tab != SettingsTab::Appearance {
+        crate::ui::components::release_theme_emblem_atlas(ctx);
+        ctx.data_mut(|data| {
+            data.remove::<u8>(egui::Id::new("appearance-tab-trim-pass"));
+            data.remove::<Vec<String>>(egui::Id::new("cached-custom-fonts"));
+            data.remove::<bool>(egui::Id::new("custom-music-checked"));
+        });
+    }
+    if tab != prev_tab {
+        crate::utils::system::trim_process_memory();
     }
     if preferences_signature(state) != before {
         state.save_config();
@@ -238,7 +250,6 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
 
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
-                            #[cfg(target_os = "windows")]
                             if let Some(path) = state.launcher_update_downloaded.clone() {
                                 if crate::ui::components::primary_button(
                                     ui,
@@ -252,7 +263,9 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                                         state.fail(format!("Could not apply update: {error}"));
                                     }
                                 }
-                            } else if let Some(_dl) = &update.download_url {
+                            } else if update.download_asset.is_some()
+                                && update.download_url.is_some()
+                            {
                                 let label = if state.launcher_update_download_loading {
                                     "Downloading..."
                                 } else {
@@ -263,13 +276,11 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                                 {
                                     state.download_launcher_update();
                                 }
-                            }
-                            #[cfg(not(target_os = "windows"))]
-                            if let Some(_dl) = &update.download_url {
+                            } else if let Some(dl) = &update.download_url {
                                 if crate::ui::components::primary_button(ui, "Download Update")
                                     .clicked()
                                 {
-                                    let _ = open::that(_dl);
+                                    let _ = open::that(dl);
                                 }
                             }
                             if crate::ui::components::secondary_button(ui, "Read Full Changelog")
@@ -437,6 +448,18 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
         ui.checkbox(
             &mut state.show_snapshots,
             "Show Minecraft snapshots and experimental releases",
+        );
+        ui.checkbox(
+            &mut state.show_betas,
+            "Show Minecraft beta versions (26.x betas included)",
+        );
+        ui.checkbox(
+            &mut state.config.default_sandbox,
+            "Run new instances in a sandbox by default",
+        );
+        ui.checkbox(
+            &mut state.config.snowfall_enabled,
+            "Gentle snowfall in the Frosted Aurora theme",
         );
 
         ui.add_space(10.0);
@@ -649,6 +672,34 @@ fn launcher_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::U
                 state.start_tour();
             }
         });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Tour companion:").size(12.0).color(p.text2));
+            let username = state
+                .config
+                .active_account_ref()
+                .map(|a| a.username().to_string())
+                .unwrap_or_else(|| "Explorer".to_string());
+            let active = crate::ui::tour::active_companion(
+                &username,
+                state.config.companion_choice.as_deref(),
+            );
+            let mut pick = active.name.to_string();
+            egui::ComboBox::from_id_salt("settings-companion")
+                .selected_text(format!("{} · {}", active.name, active.archetype))
+                .show_ui(ui, |ui| {
+                    for candidate in crate::ui::tour::all_companions() {
+                        ui.selectable_value(
+                            &mut pick,
+                            candidate.name.to_string(),
+                            format!("{} · {}", candidate.name, candidate.archetype),
+                        );
+                    }
+                });
+            if pick != active.name {
+                state.config.companion_choice = Some(pick);
+            }
+        });
     });
 }
 
@@ -674,6 +725,14 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
     let prev_density = state.config.ui_density;
     let prev_font = state.config.font.clone();
     let prev_scale = state.config.font_scale;
+
+    let music_checked_id = egui::Id::new("custom-music-checked");
+    if !ctx.data(|d| d.get_temp::<bool>(music_checked_id).unwrap_or(false)) {
+        ctx.data_mut(|d| d.insert_temp(music_checked_id, true));
+        if state.paths.music_dir().is_dir() {
+            state.refresh_custom_music();
+        }
+    }
 
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
@@ -896,7 +955,6 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
 
         ui.add_space(12.0);
         field_label(ui, "INSTALLED SYSTEM FONTS");
-        let system_fonts = crate::ui::fonts::list_system_fonts();
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut state.custom_font_search)
@@ -912,6 +970,7 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
                 .width(220.0)
                 .selected_text(current_sys)
                 .show_ui(ui, |ui| {
+                    let system_fonts = crate::ui::fonts::list_system_fonts();
                     for entry in system_fonts.iter().filter(|entry| {
                         filter_q.is_empty() || entry.name.to_ascii_lowercase().contains(&filter_q)
                     }) {
@@ -929,6 +988,7 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
         ui.add_space(12.0);
         field_label(ui, "CUSTOM FONTS (.TTF / .OTF)");
         let fonts_dir = state.paths.fonts_dir();
+        let custom_fonts_cache_id = egui::Id::new("cached-custom-fonts");
         ui.horizontal_wrapped(|ui| {
             if crate::ui::components::secondary_button(ui, "Import .ttf / .otf...").clicked() {
                 if let Some(path) = rfd::FileDialog::new()
@@ -938,6 +998,7 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
                     match crate::ui::fonts::import_custom_font(&path, &fonts_dir) {
                         Ok(file_name) => {
                             state.config.font = FontChoice::CustomFile(file_name.clone());
+                            ctx.data_mut(|d| d.remove::<Vec<String>>(custom_fonts_cache_id));
                             state.notify(format!("Imported font {file_name}"));
                         }
                         Err(err) => state.fail(err),
@@ -949,7 +1010,14 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
                 let _ = open::that(&fonts_dir);
             }
         });
-        let custom_fonts = crate::ui::fonts::list_custom_fonts(&fonts_dir);
+        let custom_fonts =
+            if let Some(cached) = ctx.data(|d| d.get_temp::<Vec<String>>(custom_fonts_cache_id)) {
+                cached
+            } else {
+                let scanned = crate::ui::fonts::list_custom_fonts(&fonts_dir);
+                ctx.data_mut(|d| d.insert_temp(custom_fonts_cache_id, scanned.clone()));
+                scanned
+            };
         if !custom_fonts.is_empty() {
             ui.add_space(6.0);
             let mut delete_font: Option<String> = None;
@@ -968,6 +1036,7 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
                 if let Err(err) = crate::ui::fonts::delete_custom_font(&file, &fonts_dir) {
                     state.fail(err);
                 } else {
+                    ctx.data_mut(|d| d.remove::<Vec<String>>(custom_fonts_cache_id));
                     if matches!(&state.config.font, FontChoice::CustomFile(f) if f == &file) {
                         state.config.font = FontChoice::Default;
                     }
@@ -1033,6 +1102,102 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
             });
     });
 
+    ui.add_space(10.0);
+
+    card_frame(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Background Music")
+                    .size(16.0)
+                    .strong()
+                    .color(p.text),
+            );
+            badge_accent(ui, "Ambient audio");
+        });
+        ui.label(
+            RichText::new(
+                "Gentle built-in ambient music that pairs with your theme, or custom .wav tracks from your music folder.",
+            )
+            .size(12.0)
+            .color(p.text2),
+        );
+        ui.add_space(8.0);
+        ui.checkbox(
+            &mut state.config.music_enabled,
+            "Play ambient background music",
+        );
+
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            field_label(ui, "SOUNDTRACK");
+            let selected_label = state.active_music_label();
+            let mut chosen = state.config.music_track.clone();
+            egui::ComboBox::from_id_salt("music-track-picker")
+                .width(240.0)
+                .selected_text(selected_label)
+                .show_ui(ui, |ui| {
+                    for preset in crate::config::MusicTrack::presets() {
+                        let label = preset.label();
+                        ui.selectable_value(&mut chosen, preset, label);
+                    }
+                    if !state.custom_music_tracks.is_empty() {
+                        ui.separator();
+                        for file in &state.custom_music_tracks {
+                            let val = crate::config::MusicTrack::Custom(file.clone());
+                            ui.selectable_value(&mut chosen, val, format!("Custom: {file}"));
+                        }
+                    }
+                });
+            if chosen != state.config.music_track {
+                state.config.music_track = chosen;
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            field_label(ui, "VOLUME");
+            let mut pct = (state.config.music_volume * 100.0).round();
+            if ui
+                .add(
+                    egui::Slider::new(&mut pct, 0.0..=100.0)
+                        .step_by(5.0)
+                        .suffix("%"),
+                )
+                .changed()
+            {
+                state.config.music_volume = (pct / 100.0).clamp(0.0, 1.0);
+            }
+        });
+
+        ui.add_space(6.0);
+        ui.checkbox(
+            &mut state.config.music_pause_in_game,
+            "Pause automatically while Minecraft is running",
+        );
+        ui.checkbox(
+            &mut state.config.music_pause_unfocused,
+            "Pause when launcher window is in the background",
+        );
+
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if crate::ui::components::secondary_button(ui, "Open music folder").clicked() {
+                let dir = state.paths.music_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open::that(&dir);
+            }
+            if crate::ui::components::secondary_button(ui, "Refresh custom tracks").clicked() {
+                let dir = state.paths.music_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                state.refresh_custom_music();
+                state.notify(format!(
+                    "Found {} custom .wav track(s)",
+                    state.custom_music_tracks.len()
+                ));
+            }
+        });
+    });
+
     let appearance_changed = state.config.theme != prev_theme
         || state.config.custom_accent != prev_accent
         || state.config.ui_style != prev_style
@@ -1052,6 +1217,18 @@ fn appearance_settings(state: &mut AppState, ctx: &egui::Context, ui: &mut egui:
             "Appearance updated".to_string()
         };
         save_settings(state, msg);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("appearance-tab-trim-pass"), 1_u8));
+        ctx.request_repaint_after(std::time::Duration::from_millis(80));
+    } else {
+        let trim_pass_id = egui::Id::new("appearance-tab-trim-pass");
+        let pass = ctx.data(|d| d.get_temp::<u8>(trim_pass_id).unwrap_or(0));
+        if pass == 0 {
+            ctx.data_mut(|d| d.insert_temp(trim_pass_id, 1_u8));
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+        } else if pass == 1 {
+            ctx.data_mut(|d| d.insert_temp(trim_pass_id, 2_u8));
+            crate::utils::system::trim_process_memory();
+        }
     }
     if state.config.ui_layout != prev_layout {
         save_settings(
@@ -1194,21 +1371,30 @@ fn theme_card(ui: &mut egui::Ui, theme: ThemeKind, selected: bool) -> egui::Resp
         },
         p.elevated,
     );
+    let emblem = crate::ui::components::theme_emblem_preview(ui.ctx(), theme);
+    let bar_x = if emblem.is_some() { 43.0 } else { 7.0 };
+    if let Some((tex, uv)) = &emblem {
+        let icon_rect =
+            egui::Rect::from_min_size(preview.min + egui::vec2(7.0, 6.0), egui::vec2(30.0, 30.0));
+        painter.image(tex.id(), icon_rect, *uv, egui::Color32::WHITE);
+    }
     painter.rect_filled(
-        egui::Rect::from_min_size(preview.min + egui::vec2(7.0, 18.0), egui::vec2(24.0, 8.0)),
+        egui::Rect::from_min_size(preview.min + egui::vec2(bar_x, 18.0), egui::vec2(24.0, 8.0)),
         CornerRadius::same(4),
         p.accent,
     );
     painter.rect_filled(
-        egui::Rect::from_min_size(preview.min + egui::vec2(7.0, 30.0), egui::vec2(32.0, 4.0)),
+        egui::Rect::from_min_size(preview.min + egui::vec2(bar_x, 30.0), egui::vec2(32.0, 4.0)),
         CornerRadius::same(2),
         p.hover,
     );
-    painter.rect_filled(
-        egui::Rect::from_min_size(preview.min + egui::vec2(43.0, 30.0), egui::vec2(20.0, 4.0)),
-        CornerRadius::same(2),
-        p.hover,
-    );
+    if emblem.is_none() {
+        painter.rect_filled(
+            egui::Rect::from_min_size(preview.min + egui::vec2(43.0, 30.0), egui::vec2(20.0, 4.0)),
+            CornerRadius::same(2),
+            p.hover,
+        );
+    }
     painter.text(
         egui::pos2(rect.center().x, rect.max.y - 12.0),
         egui::Align2::CENTER_CENTER,
@@ -2102,6 +2288,7 @@ fn save_settings(state: &mut AppState, msg: String) {
     state.config.last_page = state.page.as_str().to_string();
     state.config.selected_instance = state.selected_instance.clone();
     state.config.show_snapshots = state.show_snapshots;
+    state.config.show_betas = state.show_betas;
     match state.config.save(&state.paths.config_file()) {
         Ok(()) => state.notify(msg),
         Err(e) => state.fail(e.user_message()),
@@ -2278,23 +2465,39 @@ fn discord_settings(state: &mut AppState, ui: &mut egui::Ui) {
 fn about_settings(state: &mut AppState, ui: &mut egui::Ui) {
     let p = palette(ui.ctx());
     card_frame(ui, |ui| {
-        ui.label(
-            RichText::new("About MONORYX")
-                .size(16.0)
-                .strong()
-                .color(p.text),
-        );
-        ui.label(
-            RichText::new(format!(
-                "Version {} - High-Performance Native Launcher",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .color(p.text),
-        );
+        ui.horizontal(|ui| {
+            let (mark_rect, _) =
+                ui.allocate_exact_size(egui::vec2(42.0, 42.0), egui::Sense::hover());
+            crate::ui::components::draw_logo_mark(ui.painter(), mark_rect);
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("About MONORYX")
+                        .size(16.0)
+                        .strong()
+                        .color(p.text),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "Version {} - High-Performance Native Launcher",
+                        env!("CARGO_PKG_VERSION")
+                    ))
+                    .color(p.text),
+                );
+            });
+        });
         ui.label(
             RichText::new("Minecraft, without the clutter. Apache-2.0. By DemonZDevelopment.")
                 .size(12.0)
                 .color(p.text2),
+        );
+        ui.label(
+            RichText::new(format!(
+                "Launcher memory right now: {} MB (game memory is separate and set per instance).",
+                crate::utils::system::process_memory_mb()
+            ))
+            .size(12.0)
+            .color(p.text2),
         );
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
@@ -2381,6 +2584,15 @@ fn preferences_signature(state: &AppState) -> u64 {
     state.config.offline_skin_mod_compat.hash(&mut hash);
     state.config.skins_restorer_compat.hash(&mut hash);
     state.config.skin_server_url.hash(&mut hash);
+    state.show_betas.hash(&mut hash);
+    state.config.default_sandbox.hash(&mut hash);
+    state.config.snowfall_enabled.hash(&mut hash);
+    state.config.music_enabled.hash(&mut hash);
+    state.config.music_volume.to_bits().hash(&mut hash);
+    state.config.music_track.hash(&mut hash);
+    state.config.music_pause_in_game.hash(&mut hash);
+    state.config.music_pause_unfocused.hash(&mut hash);
+    state.config.companion_choice.hash(&mut hash);
     hash.finish()
 }
 

@@ -97,6 +97,51 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             .color(p.text2),
         );
     }
+    let skin_support_missing = {
+        let account = state
+            .config
+            .active_account_ref()
+            .map(|a| a.username().to_string());
+        let offline = state
+            .config
+            .active_account_ref()
+            .is_some_and(|a| a.is_offline());
+        let skin_path = account
+            .as_ref()
+            .map(|name| state.paths.root().join("skins").join(format!("{name}.png")));
+        offline
+            && state.config.offline_skin_mod_compat
+            && skin_path.is_some_and(|p| p.is_file())
+            && !matches!(cfg.loader, LoaderKind::Vanilla | LoaderKind::Custom)
+            && !crate::ui::skins::instance_has_skin_mod(&state.instances.game_dir(&cfg.id))
+    };
+    if skin_support_missing {
+        card_frame(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("See your own skin in game")
+                            .size(13.5)
+                            .strong()
+                            .color(p.text),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "Your offline skin is copied into this instance on launch. Minecraft only renders it with a skin loader mod installed; other players still see the default skin, so this is your view only.",
+                        )
+                        .size(11.5)
+                        .color(p.text2),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if content_primary_button(ui, "Install CustomSkinLoader").clicked() {
+                        crate::app::tasks::install_skin_support(state);
+                    }
+                });
+            });
+        });
+        ui.add_space(6.0);
+    }
     ui.horizontal_wrapped(|ui| {
         for (k, label) in [
             (ContentKind::Mod, "Mods"),
@@ -188,56 +233,70 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         }
 
         ui.menu_button("Export", |ui| {
-            if ui.button("Instance pack (.zip)").clicked() {
-                state.export_pack(cfg.clone());
-                ui.close();
-            }
-            if ui.button("Copy Markdown Table").clicked() {
-                let md =
-                    crate::instance::export::export_mod_list_markdown(&cfg, &state.library_entries);
-                ui.ctx().copy_text(md);
-                state.notify("Copied Markdown mod list to clipboard");
-                ui.close();
-            }
-            if ui.button("Copy Plain Text").clicked() {
-                let txt =
-                    crate::instance::export::export_mod_list_text(&cfg, &state.library_entries);
-                ui.ctx().copy_text(txt);
-                state.notify("Copied plain text mod list to clipboard");
-                ui.close();
-            }
-            if ui.button("Save modlist.txt to exports/").clicked() {
-                let exports_dir = crate::storage::paths::data_root().join("exports");
-                let _ = crate::utils::fs::ensure_dir(&exports_dir);
-                let safe_name = cfg
-                    .name
-                    .chars()
-                    .map(|c| {
-                        if c.is_alphanumeric() || c == '-' || c == '_' {
-                            c
-                        } else {
-                            '_'
-                        }
-                    })
-                    .collect::<String>();
-                let file = exports_dir.join(format!("{safe_name}-mods.txt"));
-                let txt =
-                    crate::instance::export::export_mod_list_text(&cfg, &state.library_entries);
-                match std::fs::write(&file, txt) {
-                    Ok(()) => {
-                        state.notify(format!(
-                            "Saved {}",
-                            file.file_name().unwrap_or_default().to_string_lossy()
-                        ));
-                        let _ = open::that_detached(&file);
-                    }
-                    Err(error) => state.fail(format!(
-                        "Could not save the mod list to {}: {error}",
-                        file.display()
-                    )),
+            crate::ui::components::styled_menu(ui, |ui| {
+                if crate::ui::components::menu_item_button(ui, "Instance pack (.zip)", false)
+                    .clicked()
+                {
+                    state.export_pack(cfg.clone());
+                    ui.close();
                 }
-                ui.close();
-            }
+                if crate::ui::components::menu_item_button(ui, "Copy Markdown Table", false)
+                    .clicked()
+                {
+                    let md = crate::instance::export::export_mod_list_markdown(
+                        &cfg,
+                        &state.library_entries,
+                    );
+                    ui.ctx().copy_text(md);
+                    state.notify("Copied Markdown mod list to clipboard");
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(ui, "Copy Plain Text", false).clicked() {
+                    let txt =
+                        crate::instance::export::export_mod_list_text(&cfg, &state.library_entries);
+                    ui.ctx().copy_text(txt);
+                    state.notify("Copied plain text mod list to clipboard");
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(
+                    ui,
+                    "Save modlist.txt to exports/",
+                    false,
+                )
+                .clicked()
+                {
+                    let exports_dir = crate::storage::paths::data_root().join("exports");
+                    let _ = crate::utils::fs::ensure_dir(&exports_dir);
+                    let safe_name = cfg
+                        .name
+                        .chars()
+                        .map(|c| {
+                            if c.is_alphanumeric() || c == '-' || c == '_' {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect::<String>();
+                    let file = exports_dir.join(format!("{safe_name}-mods.txt"));
+                    let txt =
+                        crate::instance::export::export_mod_list_text(&cfg, &state.library_entries);
+                    match std::fs::write(&file, txt) {
+                        Ok(()) => {
+                            state.notify(format!(
+                                "Saved {}",
+                                file.file_name().unwrap_or_default().to_string_lossy()
+                            ));
+                            let _ = open::that_detached(&file);
+                        }
+                        Err(error) => state.fail(format!(
+                            "Could not save the mod list to {}: {error}",
+                            file.display()
+                        )),
+                    }
+                    ui.close();
+                }
+            });
         });
     });
 
@@ -309,20 +368,91 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         );
         egui::ComboBox::from_id_salt("library-status")
             .selected_text(
-                ["All content", "Enabled", "Disabled", "Updates available"]
-                    [state.library_status as usize],
+                [
+                    "All content",
+                    "Enabled",
+                    "Disabled",
+                    "Updates available",
+                    "Needs attention",
+                ][state.library_status.min(4) as usize],
             )
             .show_ui(ui, |ui| {
-                for (status, label) in ["All content", "Enabled", "Disabled", "Updates available"]
-                    .into_iter()
-                    .enumerate()
+                for (status, label) in [
+                    "All content",
+                    "Enabled",
+                    "Disabled",
+                    "Updates available",
+                    "Needs attention",
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     ui.selectable_value(&mut state.library_status, status as u8, label);
                 }
             });
+        egui::ComboBox::from_id_salt("library-sort")
+            .selected_text(
+                [
+                    "Sort: Default",
+                    "Sort: Name",
+                    "Sort: Size",
+                    "Sort: Newest",
+                    "Sort: Updates first",
+                ][state.library_sort.min(4) as usize],
+            )
+            .show_ui(ui, |ui| {
+                for (sort, label) in [
+                    "Sort: Default",
+                    "Sort: Name",
+                    "Sort: Size",
+                    "Sort: Newest",
+                    "Sort: Updates first",
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    ui.selectable_value(&mut state.library_sort, sort as u8, label);
+                }
+            });
+        let incompatible_count = state
+            .library_entries
+            .iter()
+            .filter(|e| {
+                e.kind == ContentKind::Mod
+                    && e.enabled
+                    && !e.game_version.is_empty()
+                    && e.game_version != cfg.minecraft_version
+            })
+            .count();
+        if incompatible_count > 0
+            && content_secondary_button(
+                ui,
+                &format!("Disable {incompatible_count} incompatible mod(s)"),
+            )
+            .clicked()
+        {
+            let mut disabled = 0usize;
+            for entry in state.library_entries.clone() {
+                if entry.kind == ContentKind::Mod
+                    && entry.enabled
+                    && !entry.game_version.is_empty()
+                    && entry.game_version != cfg.minecraft_version
+                    && state
+                        .instances
+                        .set_mod_enabled(&cfg.id, &entry.file_name, false)
+                        .is_ok()
+                {
+                    disabled += 1;
+                }
+            }
+            if disabled > 0 {
+                state.refresh_library();
+                state.notify(format!("Disabled {disabled} incompatible mod(s)"));
+            }
+        }
     });
     let query = state.library_query.trim().to_lowercase();
-    let entries: Vec<_> = state
+    let mut entries: Vec<_> = state
         .library_entries
         .iter()
         .filter(|e| {
@@ -339,11 +469,36 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                         .updates
                         .iter()
                         .any(|update| update.file_name == e.file_name),
+                    4 => {
+                        e.enabled
+                            && !e.game_version.is_empty()
+                            && e.game_version != cfg.minecraft_version
+                    }
                     _ => true,
                 }
         })
         .cloned()
         .collect();
+    match state.library_sort {
+        1 => entries.sort_by(|a, b| {
+            let an = a.project_title.as_deref().unwrap_or(&a.file_name);
+            let bn = b.project_title.as_deref().unwrap_or(&b.file_name);
+            an.to_lowercase().cmp(&bn.to_lowercase())
+        }),
+        2 => entries.sort_by_key(|e| std::cmp::Reverse(e.size)),
+        3 => entries.sort_by(|a, b| b.installed_at.cmp(&a.installed_at)),
+        4 => {
+            let updates = state.updates.clone();
+            entries.sort_by_key(|e| {
+                std::cmp::Reverse(
+                    updates
+                        .iter()
+                        .any(|u| u.file_name == e.file_name && u.kind == e.kind),
+                )
+            });
+        }
+        _ => {}
+    }
     if entries.is_empty() {
         card_frame(ui, |ui| {
             empty_state(
@@ -423,18 +578,23 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 .iter()
                 .any(|update| update.file_name == e.file_name && update.kind == e.kind);
             let width = ui.available_width();
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(
-                    egui::vec2((width - 240.0).max(140.0), 0.0),
+                    egui::vec2(46.0, 40.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| draw_entry_icon(state, ui, &cfg, &e),
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2((width - 284.0).max(120.0), 56.0),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
-                        ui.set_width((width - 240.0).max(140.0));
+                        ui.set_width((width - 284.0).max(120.0));
                         entry_identity(ui, &e);
-                        entry_details(ui, &e, has_update);
+                        entry_details(ui, &e, has_update, &cfg);
                     },
                 );
                 ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), 0.0),
+                    egui::vec2(ui.available_width(), 56.0),
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| entry_actions(ui, state, &cfg.id, &e, true),
                 );
@@ -453,6 +613,119 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
         });
         ui.add_space(3.0);
     }
+}
+
+fn fallback_icon_tile(ui: &mut egui::Ui, entry: &InstalledEntry, enabled: bool) {
+    let p = palette(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+    let choices = [p.accent, p.info, p.warning, p.ok, p.danger];
+    let hash = entry
+        .file_name
+        .bytes()
+        .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
+    let fill = if enabled {
+        choices[(hash as usize) % choices.len()].gamma_multiply(0.55)
+    } else {
+        p.elevated2
+    };
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(9), fill);
+    ui.painter().rect_stroke(
+        rect,
+        egui::CornerRadius::same(9),
+        egui::Stroke::new(1.0_f32, p.border),
+        egui::StrokeKind::Inside,
+    );
+    let glyph = entry
+        .project_title
+        .as_deref()
+        .unwrap_or(&entry.file_name)
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .unwrap_or('M')
+        .to_ascii_uppercase();
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph.to_string(),
+        egui::FontId::proportional(16.0),
+        if enabled { p.accent_text } else { p.muted },
+    );
+}
+
+fn draw_entry_icon_image(ui: &mut egui::Ui, tex: &egui::TextureHandle) {
+    let size = tex.size();
+    let tex_w = size[0].max(1) as f32;
+    let tex_h = size[1].max(1) as f32;
+    let scale = (40.0 / tex_w).min(40.0 / tex_h);
+    let display = egui::vec2(
+        (tex_w * scale).round().max(1.0),
+        (tex_h * scale).round().max(1.0),
+    );
+    ui.add(
+        egui::Image::new((tex.id(), display))
+            .fit_to_exact_size(display)
+            .corner_radius(9),
+    );
+}
+
+fn draw_entry_icon(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    cfg: &crate::instance::config::InstanceConfig,
+    entry: &InstalledEntry,
+) {
+    let key = format!("{}|{}", cfg.id, entry.file_name);
+    if let Some(tex) = state.content_icons.get(&key) {
+        draw_entry_icon_image(ui, tex);
+        return;
+    }
+    if !state.attempted_content_icons.contains(&key) {
+        state.attempted_content_icons.insert(key.clone());
+        let subdir = entry.kind.subdir();
+        let enabled_path = state
+            .instances
+            .game_dir(&cfg.id)
+            .join(subdir)
+            .join(&entry.file_name);
+        let disabled_path = state
+            .instances
+            .disabled_dir(&cfg.id)
+            .join(subdir)
+            .join(format!("{}.disabled", entry.file_name));
+        let legacy_path = state
+            .instances
+            .game_dir(&cfg.id)
+            .join(subdir)
+            .join(format!("{}.disabled", entry.file_name));
+        let path = [enabled_path, disabled_path, legacy_path]
+            .into_iter()
+            .find(|p| p.is_file());
+        if let Some(path) = path {
+            if let Some(icon) = crate::content::icon::extract_content_icon(&path, entry.kind) {
+                let cimg = egui::ColorImage::from_rgba_unmultiplied(
+                    [icon.width as usize, icon.height as usize],
+                    &icon.rgba,
+                );
+                let tex = ui
+                    .ctx()
+                    .load_texture(key.clone(), cimg, egui::TextureOptions::LINEAR);
+                state.content_icons.insert(key.clone(), tex);
+                state.content_icon_order.push_back(key.clone());
+                while state.content_icons.len() > 128 {
+                    let Some(old) = state.content_icon_order.pop_front() else {
+                        break;
+                    };
+                    state.content_icons.remove(&old);
+                }
+                if let Some(tex) = state.content_icons.get(&key) {
+                    draw_entry_icon_image(ui, tex);
+                    return;
+                }
+            }
+        }
+    }
+    fallback_icon_tile(ui, entry, entry.enabled);
 }
 
 fn entry_identity(ui: &mut egui::Ui, entry: &InstalledEntry) {
@@ -481,7 +754,12 @@ fn entry_identity(ui: &mut egui::Ui, entry: &InstalledEntry) {
     }
 }
 
-fn entry_details(ui: &mut egui::Ui, entry: &InstalledEntry, has_update: bool) {
+fn entry_details(
+    ui: &mut egui::Ui,
+    entry: &InstalledEntry,
+    has_update: bool,
+    cfg: &crate::instance::config::InstanceConfig,
+) {
     let p = palette(ui.ctx());
     ui.spacing_mut().item_spacing.y = 2.0;
     let source = if let Some(pid) = entry.project_id.as_deref() {
@@ -493,12 +771,15 @@ fn entry_details(ui: &mut egui::Ui, entry: &InstalledEntry, has_update: bool) {
     } else {
         "MANUAL"
     };
-    let (status, color) = if has_update {
-        ("Update available", p.warning)
+    let mismatch = !entry.game_version.is_empty() && entry.game_version != cfg.minecraft_version;
+    let (status, color): (String, _) = if mismatch && entry.enabled {
+        (format!("Built for MC {}", entry.game_version), p.danger)
+    } else if has_update {
+        ("Update available".to_string(), p.warning)
     } else if entry.enabled {
-        ("Enabled", p.text2)
+        ("Enabled".to_string(), p.text2)
     } else {
-        ("Disabled", p.muted)
+        ("Disabled".to_string(), p.muted)
     };
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 16.0;
@@ -534,29 +815,58 @@ fn entry_actions(
         .cloned();
     ui.spacing_mut().item_spacing.x = 6.0;
     ui.menu_button("More", |ui| {
-        entry_action(
-            ui,
-            state,
-            instance_id,
-            entry,
-            EntryAction::Reinstall,
-            &update,
-        );
-        entry_action(
-            ui,
-            state,
-            instance_id,
-            entry,
-            EntryAction::OpenFolder,
-            &update,
-        );
-        entry_action(ui, state, instance_id, entry, EntryAction::Remove, &update);
+        crate::ui::components::styled_menu(ui, |ui| {
+            entry_action(
+                ui,
+                state,
+                instance_id,
+                entry,
+                EntryAction::Reinstall,
+                &update,
+                true,
+            );
+            entry_action(
+                ui,
+                state,
+                instance_id,
+                entry,
+                EntryAction::OpenFolder,
+                &update,
+                true,
+            );
+            ui.separator();
+            entry_action(
+                ui,
+                state,
+                instance_id,
+                entry,
+                EntryAction::Remove,
+                &update,
+                true,
+            );
+        });
     });
     let busy = state.row_is_busy(&entry.file_name);
     ui.add_enabled_ui(!busy, |ui| {
-        entry_action(ui, state, instance_id, entry, EntryAction::Toggle, &update);
+        entry_action(
+            ui,
+            state,
+            instance_id,
+            entry,
+            EntryAction::Toggle,
+            &update,
+            false,
+        );
         if update.is_some() {
-            entry_action(ui, state, instance_id, entry, EntryAction::Update, &update);
+            entry_action(
+                ui,
+                state,
+                instance_id,
+                entry,
+                EntryAction::Update,
+                &update,
+                false,
+            );
         }
     });
 }
@@ -568,6 +878,7 @@ fn entry_action(
     entry: &InstalledEntry,
     action: EntryAction,
     update: &Option<crate::modrinth::updates::UpdateInfo>,
+    in_menu: bool,
 ) {
     match action {
         EntryAction::Update => {
@@ -584,7 +895,12 @@ fn entry_action(
                 let busy = state.row_is_busy(&entry.file_name);
                 let mut clicked = false;
                 ui.add_enabled_ui(!busy, |ui| {
-                    if compact_secondary_button(ui, "Reinstall").clicked() {
+                    let hit = if in_menu {
+                        crate::ui::components::menu_item_button(ui, "Reinstall", false).clicked()
+                    } else {
+                        compact_secondary_button(ui, "Reinstall").clicked()
+                    };
+                    if hit {
                         clicked = true;
                     }
                 });
@@ -629,7 +945,12 @@ fn entry_action(
             }
         }
         EntryAction::OpenFolder => {
-            if compact_secondary_button(ui, "Open folder").clicked() {
+            let open_clicked = if in_menu {
+                crate::ui::components::menu_item_button(ui, "Open folder", false).clicked()
+            } else {
+                compact_secondary_button(ui, "Open folder").clicked()
+            };
+            if open_clicked {
                 let dir = match entry.kind {
                     ContentKind::Mod => state.instances.mods_dir(instance_id),
                     ContentKind::Resourcepack => state.instances.resourcepacks_dir(instance_id),
@@ -639,7 +960,12 @@ fn entry_action(
             }
         }
         EntryAction::Remove => {
-            if compact_danger_button(ui, "Remove").clicked() {
+            let remove_clicked = if in_menu {
+                crate::ui::components::menu_item_button(ui, "Remove…", true).clicked()
+            } else {
+                compact_danger_button(ui, "Remove").clicked()
+            };
+            if remove_clicked {
                 state.pending_content_delete = Some((
                     instance_id.to_string(),
                     entry.kind,
@@ -760,7 +1086,7 @@ fn render_hierarchy_view(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     entry_actions(ui, state, &cfg.id, e, true);
                     if has_update {
-                        entry_details(ui, e, true);
+                        entry_details(ui, e, true, cfg);
                     }
                 });
             });

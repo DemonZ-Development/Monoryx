@@ -1,14 +1,38 @@
 use crate::app::{events::Page, state::AppState};
 use crate::instance::InstanceConfig;
 use crate::ui::components::{
-    badge, card_frame, compact_search_field, draw_instance_banner_fallback, format_last_played,
-    hero_card_frame, open_folder_split_button, page_header, render_instance_thumbnail,
-    square_action_button, square_button, square_primary_button, stat, thin_progress, Tone,
+    badge, card_frame, compact_search_field, draw_instance_banner, draw_rounded_cover_image,
+    format_last_played, hero_card_frame, open_folder_split_button, page_header, primary_gloss,
+    render_instance_thumbnail, square_action_button, square_button, square_primary_button, stat,
+    thin_progress, Tone,
 };
-use crate::ui::theme::{card_radius, control_radius, is_studio, metrics, palette, type_scale};
+use crate::ui::theme::{
+    card_radius, control_corner, control_radius, is_studio, metrics, palette, type_scale,
+};
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
 pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
+    const MAX_COLUMN_WIDTH: f32 = 1440.0;
+    let extra = ui.available_width() - MAX_COLUMN_WIDTH;
+    if extra <= 16.0 {
+        show_inner(state, ctx, ui);
+        return;
+    }
+    let pad = (extra * 0.5).floor();
+    ui.horizontal_top(|ui| {
+        ui.add_space(pad);
+        ui.allocate_ui_with_layout(
+            egui::vec2(MAX_COLUMN_WIDTH, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_width(MAX_COLUMN_WIDTH);
+                show_inner(state, ctx, ui);
+            },
+        );
+    });
+}
+
+fn show_inner(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
     let p = palette(ctx);
     let studio = is_studio(ctx);
     if !studio {
@@ -51,6 +75,7 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
         });
         return;
     };
+    state.ensure_home_recent_worlds(&cfg.id);
 
     if studio {
         studio_hero(state, &cfg, ui);
@@ -76,6 +101,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                     |ui| {
                         ui.set_max_width(right_w);
                         screenshots(state, &cfg, ui);
+                        ui.add_space(10.0);
+                        recent_worlds(state, ui);
                     },
                 );
             });
@@ -83,6 +110,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
             instance_list(state, ui);
             ui.add_space(14.0);
             screenshots(state, &cfg, ui);
+            ui.add_space(10.0);
+            recent_worlds(state, ui);
         }
         return;
     }
@@ -99,6 +128,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 |ui| {
                     ui.set_max_width(left_w);
                     selected_instance(state, &cfg, ui);
+                    ui.add_space(14.0);
+                    instance_list(state, ui);
                 },
             );
             ui.add_space(spacing);
@@ -108,6 +139,8 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                 |ui| {
                     ui.set_max_width(right_w);
                     screenshots(state, &cfg, ui);
+                    ui.add_space(10.0);
+                    recent_worlds(state, ui);
                 },
             );
         });
@@ -117,10 +150,21 @@ pub fn show(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
         instance_list(state, ui);
         ui.add_space(18.0);
         screenshots(state, &cfg, ui);
-        return;
+        ui.add_space(10.0);
+        recent_worlds(state, ui);
     }
-    ui.add_space(18.0);
-    instance_list(state, ui);
+}
+
+fn selection_border(ctx: &egui::Context, p: crate::ui::theme::Palette, selected: bool) -> Color32 {
+    if selected {
+        if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas {
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 150)
+        } else {
+            p.accent
+        }
+    } else {
+        p.border
+    }
 }
 
 fn draw_instance_avatar(state: &mut AppState, ui: &mut egui::Ui, cfg: &InstanceConfig, size: f32) {
@@ -130,9 +174,29 @@ fn draw_instance_avatar(state: &mut AppState, ui: &mut egui::Ui, cfg: &InstanceC
             egui::Image::new((tex.id(), egui::vec2(size, size)))
                 .corner_radius(CornerRadius::same(if is_studio(ui.ctx()) { 12 } else { 8 })),
         );
-    } else {
-        render_instance_thumbnail(ui, size, &cfg.name, cfg.loader_badge(), false);
+        return;
     }
+    let corner = CornerRadius::same(if is_studio(ui.ctx()) { 12 } else { 8 });
+    let shot = state
+        .screenshots
+        .iter()
+        .find(|shot| shot.instance_id == cfg.id)
+        .map(|shot| shot.path.clone());
+    if let Some(path) = shot {
+        state.ensure_screenshot_thumb(&path);
+        if let Some(tex) = state.screenshot_thumbnails.get(&path).cloned() {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+            draw_rounded_cover_image(ui.painter(), rect, &tex, 0.5, 0.5, corner);
+            ui.painter().rect_stroke(
+                rect,
+                corner,
+                Stroke::new(1.0_f32, palette(ui.ctx()).border),
+                egui::StrokeKind::Inside,
+            );
+            return;
+        }
+    }
+    render_instance_thumbnail(ui, size, &cfg.name, cfg.loader_badge(), false);
 }
 
 fn studio_hero(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
@@ -338,9 +402,7 @@ fn studio_hero(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                                             .color(p.accent_text),
                                     )
                                     .fill(p.accent)
-                                    .corner_radius(CornerRadius::same(
-                                        metrics::STUDIO_CONTROL_RADIUS,
-                                    ))
+                                    .corner_radius(CornerRadius::same(control_radius(ui.ctx())))
                                     .min_size(egui::vec2(190.0, 40.0)),
                                 )
                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -446,9 +508,15 @@ fn render_quick_join_servers(
                 format!("▶ {}", server.name)
             };
             ui.add_enabled_ui(!busy, |ui| {
-                if crate::ui::components::compact_secondary_button(ui, &label)
-                    .on_hover_text(format!("Direct join {} ({})", server.name, server.ip))
-                    .clicked()
+                if crate::ui::components::button_with_corner(
+                    ui,
+                    &label,
+                    Tone::Secondary,
+                    egui::vec2(0.0, 26.0),
+                    CornerRadius::same(13),
+                )
+                .on_hover_text(format!("Direct join {} ({})", server.name, server.ip))
+                .clicked()
                 {
                     crate::app::tasks::play_instance_server(
                         state,
@@ -458,7 +526,15 @@ fn render_quick_join_servers(
                 }
             });
         }
-        if crate::ui::components::compact_secondary_button(ui, "All servers →").clicked() {
+        if crate::ui::components::button_with_corner(
+            ui,
+            "All servers →",
+            Tone::Ghost,
+            egui::vec2(0.0, 26.0),
+            CornerRadius::same(13),
+        )
+        .clicked()
+        {
             state.set_page(Page::Servers);
         }
     });
@@ -573,66 +649,78 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.scope(|ui| {
-                    let corner = if is_studio(ui.ctx()) {
-                        CornerRadius::same(control_radius(ui.ctx()))
-                    } else {
-                        CornerRadius::ZERO
-                    };
+                    let corner = control_corner(ui.ctx());
                     let widgets = &mut ui.style_mut().visuals.widgets;
                     widgets.inactive.corner_radius = corner;
                     widgets.hovered.corner_radius = corner;
                     widgets.active.corner_radius = corner;
                     widgets.open.corner_radius = corner;
                     let menu_resp = ui.menu_button("More", |ui| {
-                        if square_action_button(
-                            ui,
-                            if cfg.pinned {
-                                "Unpin instance"
-                            } else {
-                                "Pin instance"
-                            },
-                        )
-                        .clicked()
-                        {
-                            state.toggle_pin_instance(&cfg.id);
-                            ui.close();
-                        }
-                        if square_action_button(ui, "Open game folder").clicked() {
-                            let _ = open::that(state.instances.game_dir(&cfg.id));
-                            ui.close();
-                        }
-                        if square_action_button(ui, "View logs").clicked() {
-                            state.set_page(Page::Logs);
-                            ui.close();
-                        }
-                        ui.separator();
-                        ui.add_enabled_ui(!running && !installing, |ui| {
-                            if square_action_button(ui, "Repair game files")
+                        crate::ui::components::styled_menu(ui, |ui| {
+                            if crate::ui::components::menu_item_button(
+                                ui,
+                                if cfg.pinned {
+                                    "Unpin instance"
+                                } else {
+                                    "Pin instance"
+                                },
+                                false,
+                            )
+                            .clicked()
+                            {
+                                state.toggle_pin_instance(&cfg.id);
+                                ui.close();
+                            }
+                            if crate::ui::components::menu_item_button(
+                                ui,
+                                "Open game folder",
+                                false,
+                            )
+                            .clicked()
+                            {
+                                let _ = open::that(state.instances.game_dir(&cfg.id));
+                                ui.close();
+                            }
+                            if crate::ui::components::menu_item_button(ui, "View logs", false)
+                                .clicked()
+                            {
+                                state.set_page(Page::Logs);
+                                ui.close();
+                            }
+                            ui.separator();
+                            ui.add_enabled_ui(!running && !installing, |ui| {
+                                if crate::ui::components::menu_item_button(
+                                    ui,
+                                    "Repair game files",
+                                    false,
+                                )
                                 .on_hover_text(
                                     "Check and re-download missing or damaged game files.",
                                 )
                                 .clicked()
+                                {
+                                    crate::app::tasks::repair_instance(state, cfg.id.clone());
+                                    ui.close();
+                                }
+                            });
+                            if crate::ui::components::menu_item_button(
+                                ui,
+                                if eco {
+                                    "Turn off Eco mode"
+                                } else {
+                                    "Turn on Eco mode"
+                                },
+                                false,
+                            )
+                            .on_hover_text(
+                                "Eco mode uses less memory and may lower FPS in demanding worlds.",
+                            )
+                            .clicked()
                             {
-                                crate::app::tasks::repair_instance(state, cfg.id.clone());
+                                state.toggle_boost();
                                 ui.close();
                             }
                         });
-                        if square_action_button(
-                            ui,
-                            if eco {
-                                "Turn off Eco mode"
-                            } else {
-                                "Turn on Eco mode"
-                            },
-                        )
-                        .on_hover_text(
-                            "Eco mode uses less memory and may lower FPS in demanding worlds.",
-                        )
-                        .clicked()
-                        {
-                            state.toggle_boost();
-                            ui.close();
-                        }
                     });
                     menu_resp.response.on_hover_text("More instance options");
                 });
@@ -793,11 +881,7 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
 
 fn hero_play_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let p = palette(ui.ctx());
-    let corner = if is_studio(ui.ctx()) {
-        CornerRadius::same(control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let corner = control_corner(ui.ctx());
     let width = ui.available_width();
     ui.scope(|ui| {
         let widgets = &mut ui.style_mut().visuals.widgets;
@@ -813,30 +897,29 @@ fn hero_play_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         widgets.hovered.corner_radius = corner;
         widgets.active.corner_radius = corner;
         ui.style_mut().spacing.button_padding = egui::vec2(16.0, 10.0);
-        ui.add(
-            egui::Button::new(
-                RichText::new(text)
-                    .size(type_scale::BODY)
-                    .strong()
-                    .color(p.accent_text),
+        let response = ui
+            .add(
+                egui::Button::new(
+                    RichText::new(text)
+                        .size(type_scale::BODY)
+                        .strong()
+                        .color(p.accent_text),
+                )
+                .wrap_mode(egui::TextWrapMode::Extend)
+                .min_size(egui::vec2(width, 42.0))
+                .fill(p.accent)
+                .corner_radius(corner),
             )
-            .wrap_mode(egui::TextWrapMode::Extend)
-            .min_size(egui::vec2(width, 42.0))
-            .fill(p.accent)
-            .corner_radius(corner),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        primary_gloss(ui.painter(), response.rect);
+        response
     })
     .inner
 }
 
 fn action_card_button(ui: &mut egui::Ui, text: &str, size: egui::Vec2) -> egui::Response {
     let p = palette(ui.ctx());
-    let corner = if is_studio(ui.ctx()) {
-        CornerRadius::same(control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let corner = control_corner(ui.ctx());
     ui.scope(|ui| {
         let widgets = &mut ui.style_mut().visuals.widgets;
         widgets.inactive.bg_fill = p.elevated2;
@@ -888,7 +971,7 @@ fn instance_list(state: &mut AppState, ui: &mut egui::Ui) {
         );
         badge(ui, &filtered.len().to_string());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if square_button(ui, "+ New instance", Tone::Primary).clicked() {
+            if square_button(ui, "+ New instance", Tone::Accent).clicked() {
                 crate::ui::pages::instances::open_new_dialog(state);
                 state.set_page(Page::Instances);
             }
@@ -994,15 +1077,11 @@ fn render_instance_banner_card(
     } else {
         p.elevated
     };
-    let border_stroke = Stroke::new(1.0_f32, if is_selected { p.accent } else { p.border });
+    let border_stroke = Stroke::new(1.0_f32, selection_border(ui.ctx(), p, is_selected));
 
     let card_corner = CornerRadius::same(card_radius(ui.ctx()));
     let pill_corner = CornerRadius::same(metrics::PILL_RADIUS);
-    let btn_corner = if is_studio(ui.ctx()) {
-        CornerRadius::same(control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let btn_corner = control_corner(ui.ctx());
 
     ui.painter().rect_filled(rect, card_corner, fill);
 
@@ -1032,11 +1111,18 @@ fn render_instance_banner_card(
         }
     }
     if !banner_drawn {
-        draw_instance_banner_fallback(
+        draw_instance_banner(
             &banner_painter,
             banner_rect,
+            &instance.id,
             &instance.name,
-            instance.loader.display_name(),
+            &instance.banner_style,
+            CornerRadius {
+                nw: card_corner.nw,
+                sw: card_corner.sw,
+                ne: 0,
+                se: 0,
+            },
         );
     }
     banner_painter.line_segment(
@@ -1076,21 +1162,33 @@ fn render_instance_banner_card(
         .on_hover_text(format!("Launch {}", instance.name));
     let play_hovered = play_resp.hovered();
 
-    ui.painter().rect_filled(
+    if play_hovered {
+        ui.painter()
+            .rect_filled(play_btn_rect, btn_corner, p.accent);
+    }
+    ui.painter().rect_stroke(
         play_btn_rect,
         btn_corner,
-        if play_hovered {
-            p.accent_hover
-        } else {
-            p.accent
-        },
+        Stroke::new(
+            1.0_f32,
+            if play_hovered {
+                p.accent
+            } else {
+                Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 130)
+            },
+        ),
+        egui::StrokeKind::Inside,
     );
     ui.painter().text(
         play_btn_rect.center(),
         egui::Align2::CENTER_CENTER,
         "▶",
         egui::FontId::proportional(14.0),
-        p.accent_text,
+        if play_hovered {
+            p.accent_text
+        } else {
+            p.accent
+        },
     );
 
     let content_left = banner_rect.right() + 10.0;
@@ -1192,11 +1290,7 @@ fn view_toggle_btn(ui: &mut egui::Ui, active: bool, icon: &str, tooltip: &str) -
         let bg = if resp.hovered() { p.hover } else { p.elevated2 };
         (bg, Stroke::new(1.0_f32, p.border), p.text2)
     };
-    let corner = if is_studio(ui.ctx()) {
-        CornerRadius::same(control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let corner = control_corner(ui.ctx());
     ui.painter()
         .rect(rect, corner, fill, stroke, egui::StrokeKind::Inside);
     ui.painter().text(
@@ -1227,14 +1321,10 @@ fn render_instance_list_row(
     } else {
         p.elevated
     };
-    let border_stroke = Stroke::new(1.0_f32, if is_selected { p.accent } else { p.border });
+    let border_stroke = Stroke::new(1.0_f32, selection_border(ui.ctx(), p, is_selected));
     let card_corner = CornerRadius::same(card_radius(ui.ctx()));
     let thumb_corner = CornerRadius::same(6);
-    let btn_corner = if is_studio(ui.ctx()) {
-        CornerRadius::same(control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let btn_corner = control_corner(ui.ctx());
     ui.painter().rect(
         rect,
         card_corner,
@@ -1271,11 +1361,13 @@ fn render_instance_list_row(
         }
     }
     if !thumb_drawn {
-        draw_instance_banner_fallback(
+        draw_instance_banner(
             &thumb_painter,
             thumb_rect,
+            &instance.id,
             &instance.name,
-            instance.loader.display_name(),
+            &instance.banner_style,
+            thumb_corner,
         );
     }
     ui.painter().rect_stroke(
@@ -1315,62 +1407,68 @@ fn render_instance_list_row(
         widgets.hovered.corner_radius = btn_corner;
         ui.style_mut().spacing.button_padding = egui::vec2(4.0, 4.0);
         let menu_resp = ui.menu_button("•••", |ui| {
-            if square_action_button(
-                ui,
-                if instance.pinned {
-                    "Unpin instance"
-                } else {
-                    "Pin instance"
-                },
-            )
-            .clicked()
-            {
-                state.toggle_pin_instance(&instance.id);
-                ui.close();
-            }
-            if square_action_button(ui, "Edit instance").clicked() {
-                state.edit_instance = Some(instance.clone());
-                ui.close();
-            }
-            if square_action_button(ui, "Open game folder").clicked() {
-                let _ = open::that(state.instances.game_dir(&instance.id));
-                ui.close();
-            }
-            if square_action_button(ui, "Open mods folder").clicked() {
-                let _ = crate::ui::components::open_instance_subfolder(
-                    &state.instances.game_dir(&instance.id),
-                    Some("mods"),
-                );
-                ui.close();
-            }
-            if square_action_button(ui, "View logs").clicked() {
-                state.set_page(Page::Logs);
-                ui.close();
-            }
-            ui.separator();
-            ui.add_enabled_ui(!running && !installing, |ui| {
-                if square_action_button(ui, "Repair game files")
-                    .on_hover_text("Check and re-download missing or damaged game files.")
-                    .clicked()
+            crate::ui::components::styled_menu(ui, |ui| {
+                if crate::ui::components::menu_item_button(
+                    ui,
+                    if instance.pinned {
+                        "Unpin instance"
+                    } else {
+                        "Pin instance"
+                    },
+                    false,
+                )
+                .clicked()
                 {
-                    crate::app::tasks::repair_instance(state, instance.id.clone());
+                    state.toggle_pin_instance(&instance.id);
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(ui, "Edit instance", false).clicked() {
+                    state.edit_instance = Some(instance.clone());
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(ui, "Open game folder", false).clicked()
+                {
+                    let _ = open::that(state.instances.game_dir(&instance.id));
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(ui, "Open mods folder", false).clicked()
+                {
+                    let _ = crate::ui::components::open_instance_subfolder(
+                        &state.instances.game_dir(&instance.id),
+                        Some("mods"),
+                    );
+                    ui.close();
+                }
+                if crate::ui::components::menu_item_button(ui, "View logs", false).clicked() {
+                    state.set_page(Page::Logs);
+                    ui.close();
+                }
+                ui.separator();
+                ui.add_enabled_ui(!running && !installing, |ui| {
+                    if crate::ui::components::menu_item_button(ui, "Repair game files", false)
+                        .on_hover_text("Check and re-download missing or damaged game files.")
+                        .clicked()
+                    {
+                        crate::app::tasks::repair_instance(state, instance.id.clone());
+                        ui.close();
+                    }
+                });
+                if crate::ui::components::menu_item_button(
+                    ui,
+                    if eco {
+                        "Turn off Eco mode"
+                    } else {
+                        "Turn on Eco mode"
+                    },
+                    false,
+                )
+                .on_hover_text("Eco mode uses less memory and may lower FPS in demanding worlds.")
+                .clicked()
+                {
+                    state.toggle_boost();
                     ui.close();
                 }
             });
-            if square_action_button(
-                ui,
-                if eco {
-                    "Turn off Eco mode"
-                } else {
-                    "Turn on Eco mode"
-                },
-            )
-            .on_hover_text("Eco mode uses less memory and may lower FPS in demanding worlds.")
-            .clicked()
-            {
-                state.toggle_boost();
-                ui.close();
-            }
         });
         menu_resp.response.on_hover_text("Instance options");
     }
@@ -1386,21 +1484,33 @@ fn render_instance_list_row(
         .on_hover_text(format!("Launch {}", instance.name));
     let play_hovered = play_resp.hovered();
 
-    ui.painter().rect_filled(
+    if play_hovered {
+        ui.painter()
+            .rect_filled(play_btn_rect, btn_corner, p.accent);
+    }
+    ui.painter().rect_stroke(
         play_btn_rect,
         btn_corner,
-        if play_hovered {
-            p.accent_hover
-        } else {
-            p.accent
-        },
+        Stroke::new(
+            1.0_f32,
+            if play_hovered {
+                p.accent
+            } else {
+                Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 130)
+            },
+        ),
+        egui::StrokeKind::Inside,
     );
     ui.painter().text(
         play_btn_rect.center(),
         egui::Align2::CENTER_CENTER,
         "▶",
         egui::FontId::proportional(13.0),
-        p.accent_text,
+        if play_hovered {
+            p.accent_text
+        } else {
+            p.accent
+        },
     );
 
     if running || installing {
@@ -1495,6 +1605,128 @@ fn render_instance_list_row(
     }
 }
 
+fn recent_worlds(state: &mut AppState, ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
+    let worlds = state.home_recent_worlds.clone();
+    let mut open_worlds = false;
+    card_frame(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Recent worlds")
+                    .size(15.0)
+                    .strong()
+                    .color(p.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let link = ui.add(
+                    egui::Button::new(
+                        RichText::new("All worlds →")
+                            .size(type_scale::MICRO)
+                            .color(p.accent),
+                    )
+                    .frame(false),
+                );
+                if link.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if link.clicked() {
+                    open_worlds = true;
+                }
+            });
+        });
+        if worlds.is_empty() {
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new("No worlds yet")
+                    .size(type_scale::CAPTION)
+                    .color(p.text2),
+            );
+            ui.label(
+                RichText::new("Create one in Minecraft and it will show up here.")
+                    .size(type_scale::MICRO)
+                    .color(p.muted),
+            );
+            return;
+        }
+        ui.add_space(2.0);
+        let corner = CornerRadius::same(control_radius(ui.ctx()));
+        for world in worlds.iter().take(3) {
+            let (rect, resp) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+            if resp.hovered() {
+                ui.painter().rect_filled(rect, corner, p.hover);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let tile = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 12.0, rect.center().y),
+                egui::vec2(20.0, 20.0),
+            );
+            ui.painter()
+                .rect_filled(tile, CornerRadius::same(6), p.elevated2);
+            let initial = world
+                .display_name
+                .chars()
+                .next()
+                .unwrap_or('W')
+                .to_uppercase()
+                .to_string();
+            ui.painter().text(
+                tile.center(),
+                egui::Align2::CENTER_CENTER,
+                initial,
+                egui::FontId::proportional(11.0),
+                p.accent,
+            );
+            let last = world.last_played.unwrap_or(world.modified);
+            let date: chrono::DateTime<chrono::Local> = last.into();
+            let detail = format!(
+                "{} · {}",
+                world.mode.as_deref().unwrap_or("World"),
+                date.format("%b %d")
+            );
+            let detail_galley = ui.painter().layout_no_wrap(
+                detail,
+                egui::FontId::proportional(type_scale::MICRO),
+                p.muted,
+            );
+            let detail_w = detail_galley.size().x;
+            let detail_left = rect.right() - 18.0 - detail_w;
+            ui.painter().galley(
+                egui::pos2(detail_left, rect.center().y - detail_galley.size().y * 0.5),
+                detail_galley,
+                p.muted,
+            );
+            let name_clip = egui::Rect::from_min_max(
+                egui::pos2(tile.right() + 8.0, rect.top()),
+                egui::pos2((detail_left - 8.0).max(tile.right() + 40.0), rect.bottom()),
+            );
+            ui.painter().with_clip_rect(name_clip).text(
+                egui::pos2(tile.right() + 8.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &world.display_name,
+                egui::FontId::proportional(type_scale::CAPTION),
+                p.text2.lerp_to_gamma(p.text, 0.55),
+            );
+            ui.painter().text(
+                egui::pos2(rect.right() - 4.0, rect.center().y),
+                egui::Align2::RIGHT_CENTER,
+                "›",
+                egui::FontId::proportional(15.0),
+                if resp.hovered() { p.accent } else { p.muted },
+            );
+            if resp
+                .on_hover_text(format!("Open worlds for {}", world.display_name))
+                .clicked()
+            {
+                open_worlds = true;
+            }
+        }
+    });
+    if open_worlds {
+        state.set_page(Page::Worlds);
+    }
+}
+
 fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
     let p = palette(ui.ctx());
     card_frame(ui, |ui| {
@@ -1568,15 +1800,8 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                     ui.allocate_exact_size(egui::vec2(max_w, target_h), egui::Sense::click());
                 let p = crate::ui::theme::palette(ui.ctx());
                 let shot_corner = CornerRadius::same(6);
-                let scale = (img_rect.width() / native.x).min(img_rect.height() / native.y);
-                let draw_rect = egui::Rect::from_center_size(img_rect.center(), native * scale);
                 ui.painter().rect_filled(img_rect, shot_corner, p.elevated2);
-                ui.painter().with_clip_rect(img_rect).image(
-                    texture.id(),
-                    draw_rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
+                draw_rounded_cover_image(ui.painter(), img_rect, texture, 0.5, 0.5, shot_corner);
                 ui.painter().rect_stroke(
                     img_rect,
                     shot_corner,
@@ -1726,11 +1951,17 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                 .color(p.text2),
             );
         } else {
-            ui.add_space(28.0);
+            ui.add_space(16.0);
             ui.vertical_centered(|ui| {
+                let (mark, _) =
+                    ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+                let mut painter = ui.painter().clone();
+                painter.set_opacity(0.55);
+                crate::ui::components::draw_logo_mark(&painter, mark.shrink(3.0));
+                ui.add_space(6.0);
                 ui.label(
                     RichText::new("Keep a moment from your world")
-                        .size(18.0)
+                        .size(17.0)
                         .color(p.text),
                 );
                 ui.label(
@@ -1742,7 +1973,7 @@ fn screenshots(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                         .color(p.muted),
                 );
             });
-            ui.add_space(40.0);
+            ui.add_space(16.0);
         }
     });
 }
@@ -1757,11 +1988,7 @@ fn open_gallery_button(ui: &mut egui::Ui) -> egui::Response {
     } else {
         (p.elevated2, p.border, p.text)
     };
-    let corner = if is_studio(ui.ctx()) {
-        CornerRadius::same(control_radius(ui.ctx()))
-    } else {
-        CornerRadius::ZERO
-    };
+    let corner = control_corner(ui.ctx());
     ui.painter().rect(
         rect,
         corner,

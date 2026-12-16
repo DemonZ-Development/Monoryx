@@ -20,6 +20,28 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                 artwork.set_opacity(0.45);
                 crate::ui::components::draw_halloween_sidebar_artwork(&artwork, ui.max_rect());
             }
+            if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas {
+                if let Some(tex) = crate::ui::components::aurora_texture(
+                    ui.ctx(),
+                    "aurora-hero",
+                    crate::ui::components::AURORA_HERO_BYTES,
+                ) {
+                    crate::ui::components::draw_feathered_image(
+                        ui.painter(),
+                        ui.max_rect(),
+                        &tex,
+                        0.30,
+                        0.10,
+                        |u, v| {
+                            let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+                            let top_fade = smooth(((0.38 - v) / 0.38).clamp(0.0, 1.0));
+                            let edge = smooth((u / 0.22).clamp(0.0, 1.0))
+                                * smooth(((1.0 - u) / 0.22).clamp(0.0, 1.0));
+                            0.10 + 0.52 * top_fade.powf(1.25) * (0.45 + 0.55 * edge)
+                        },
+                    );
+                }
+            }
             ui.add_space(6.0);
             if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Halloween {
                 let (bat_rect, _) = ui.allocate_exact_size(
@@ -31,6 +53,10 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                 ui.add_space(2.0);
             }
             ui.horizontal(|ui| {
+                let (mark_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(27.0, 27.0), egui::Sense::hover());
+                crate::ui::components::draw_logo_mark(ui.painter(), mark_rect);
+                ui.add_space(7.0);
                 ui.label(
                     RichText::new("MONORYX")
                         .size(20.0)
@@ -108,31 +134,41 @@ fn sidebar_item(
         ctx.request_repaint();
     }
     let p = crate::ui::theme::palette(ctx);
-    let fill = if selected {
-        p.accent
+    let item_corner = CornerRadius::same(crate::ui::theme::control_radius(ctx));
+    if selected {
+        ui.painter().rect(
+            rect,
+            item_corner,
+            crate::ui::components::nav_selected_fill(p),
+            crate::ui::components::nav_selected_stroke(p),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(rect.left() + 4.0, rect.center().y - 9.0),
+                egui::vec2(3.0, 18.0),
+            ),
+            CornerRadius::same(2),
+            p.accent,
+        );
     } else if fade > 0.01 {
-        p.elevated.lerp_to_gamma(p.hover, fade)
-    } else {
-        Color32::TRANSPARENT
-    };
-
-    if fill != Color32::TRANSPARENT {
-        let item_corner = CornerRadius::same(8);
-        ui.painter().rect_filled(rect, item_corner, fill);
+        ui.painter()
+            .rect_filled(rect, item_corner, p.elevated.lerp_to_gamma(p.hover, fade));
     }
 
     let text_color = if selected {
-        p.accent_text
+        p.text
     } else {
         p.text2.lerp_to_gamma(p.text, fade)
     };
+    let icon_color = if selected { p.accent } else { text_color };
 
     ui.painter().text(
         egui::pos2(rect.min.x + 12.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         icon,
-        egui::FontId::proportional(12.5),
-        text_color,
+        egui::FontId::proportional(super::page_icon_size(page, 12.5)),
+        icon_color,
     );
 
     ui.painter().text(
@@ -204,6 +240,7 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
     let theme = crate::ui::theme::palette(ui.ctx());
 
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+        ui.add_space(5.0);
         if let Some(acc) = account {
             let card_id = ui.make_persistent_id("bottom_profile_card");
             let hovered = ui
@@ -332,7 +369,7 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                 ui.allocate_exact_size(theme_btn_size, egui::Sense::click());
             let theme_hovered = theme_click.hovered();
             if theme_hovered {
-                let toggle_corner = CornerRadius::same(4);
+                let toggle_corner = CornerRadius::same(10);
                 ui.painter()
                     .rect_filled(theme_rect, toggle_corner, theme.hover);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -371,11 +408,61 @@ fn sidebar_footer(state: &mut AppState, ui: &mut egui::Ui) {
                 {
                     crate::ui::changelog::open_available_update(state);
                 }
+                let music_active = state.is_music_playing_now(ui.ctx());
+                let music_enabled = state.config.music_enabled;
+                let (m_rect, m_click) =
+                    ui.allocate_exact_size(egui::vec2(22.0, 20.0), egui::Sense::click());
+                if m_click.hovered() {
+                    ui.painter().rect_filled(
+                        m_rect,
+                        CornerRadius::same(crate::ui::theme::control_radius(ui.ctx())),
+                        theme.hover,
+                    );
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                ui.painter().text(
+                    m_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "♪",
+                    egui::FontId::proportional(12.5),
+                    if music_active {
+                        theme.accent
+                    } else if music_enabled {
+                        theme.text2
+                    } else {
+                        theme.muted
+                    },
+                );
+                if !music_enabled {
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(m_rect.left() + 5.0, m_rect.bottom() - 4.0),
+                            egui::pos2(m_rect.right() - 5.0, m_rect.top() + 4.0),
+                        ],
+                        Stroke::new(1.3_f32, theme.muted),
+                    );
+                }
+                let m_tip = if music_active {
+                    format!(
+                        "Music: {} — click to mute (right-click for settings)",
+                        state.active_music_label()
+                    )
+                } else if music_enabled {
+                    "Music paused — click to mute (right-click for settings)".to_string()
+                } else {
+                    "Music muted — click to play (right-click for settings)".to_string()
+                };
+                if m_click.secondary_clicked() {
+                    crate::ui::pages::settings::show_appearance(ui.ctx());
+                    state.set_page(Page::Settings);
+                } else if m_click.on_hover_text(m_tip).clicked() {
+                    state.toggle_music();
+                }
                 let search_btn_size = egui::vec2(54.0, 20.0);
                 let (search_rect, search_click) =
                     ui.allocate_exact_size(search_btn_size, egui::Sense::click());
                 let search_hovered = search_click.hovered();
-                let pill_corner = CornerRadius::same(metrics::CONTROL_RADIUS);
+                let pill_corner = CornerRadius::same(crate::ui::theme::control_radius(ui.ctx()));
                 let search_bg = if search_hovered {
                     theme.hover
                 } else {

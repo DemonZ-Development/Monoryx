@@ -1,7 +1,7 @@
 use crate::app::events::Page;
 use crate::app::state::AppState;
 use crate::ui::theme::{metrics, type_scale, Palette};
-use egui::{Color32, CornerRadius, RichText, Stroke};
+use egui::{CornerRadius, RichText, Stroke};
 
 pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
     let expanded = state.rail_expanded;
@@ -178,6 +178,66 @@ pub(super) fn show(state: &mut AppState, ctx: &egui::Context, theme: Palette) {
                 });
 
                 ui.add_space(4.0);
+                let music_active = state.is_music_playing_now(ctx);
+                let music_enabled = state.config.music_enabled;
+                let (m_rect, m_resp) = ui.allocate_exact_size(
+                    egui::vec2(if expanded { ui.available_width() } else { 46.0 }, 26.0),
+                    egui::Sense::click(),
+                );
+                if m_resp.hovered() {
+                    ui.painter()
+                        .rect_filled(m_rect, CornerRadius::same(8), theme.hover);
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let m_label = if expanded {
+                    if music_enabled {
+                        "♪  Music on"
+                    } else {
+                        "♪  Music off"
+                    }
+                } else {
+                    "♪"
+                };
+                ui.painter().text(
+                    m_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    m_label,
+                    egui::FontId::proportional(type_scale::CAPTION),
+                    if music_active {
+                        theme.accent
+                    } else if music_enabled {
+                        theme.text2
+                    } else {
+                        theme.muted
+                    },
+                );
+                if !expanded && !music_enabled {
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(m_rect.center().x - 6.0, m_rect.center().y + 6.0),
+                            egui::pos2(m_rect.center().x + 6.0, m_rect.center().y - 6.0),
+                        ],
+                        Stroke::new(1.3_f32, theme.muted),
+                    );
+                }
+                let m_tip = if music_active {
+                    format!(
+                        "Music: {} — click to mute (right-click for settings)",
+                        state.active_music_label()
+                    )
+                } else if music_enabled {
+                    "Music paused — click to mute (right-click for settings)".to_string()
+                } else {
+                    "Music muted — click to play (right-click for settings)".to_string()
+                };
+                if m_resp.secondary_clicked() {
+                    crate::ui::pages::settings::show_appearance(ctx);
+                    state.set_page(Page::Settings);
+                } else if m_resp.on_hover_text(m_tip).clicked() {
+                    state.toggle_music();
+                }
+
+                ui.add_space(4.0);
                 for page in [Page::Settings, Page::Accounts] {
                     let badge = page == Page::Settings
                         && state.launcher_update.as_ref().is_some_and(|u| u.has_update);
@@ -295,29 +355,44 @@ fn rail_item(
         ctx.request_repaint();
     }
 
-    let fill = if selected {
-        theme.accent
+    let corner = CornerRadius::same(10);
+    if selected {
+        ui.painter().rect(
+            rect,
+            corner,
+            crate::ui::components::nav_selected_fill(theme),
+            crate::ui::components::nav_selected_stroke(theme),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(rect.left() + 4.0, rect.center().y - 9.0),
+                egui::vec2(3.0, 18.0),
+            ),
+            CornerRadius::same(2),
+            theme.accent,
+        );
     } else if fade > 0.01 {
-        theme.elevated.lerp_to_gamma(theme.hover, fade)
-    } else {
-        Color32::TRANSPARENT
-    };
-    if fill != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            theme.elevated.lerp_to_gamma(theme.hover, fade),
+        );
     }
     let fg = if selected {
-        theme.accent_text
+        theme.text
     } else {
         theme.text2.lerp_to_gamma(theme.text, fade)
     };
+    let icon_color = if selected { theme.accent } else { fg };
 
     if expanded {
         ui.painter().text(
             egui::pos2(rect.min.x + 12.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             icon,
-            egui::FontId::proportional(13.0),
-            fg,
+            egui::FontId::proportional(super::page_icon_size(page, 13.0)),
+            icon_color,
         );
         ui.painter().text(
             egui::pos2(rect.min.x + 34.0, rect.center().y),
@@ -331,8 +406,8 @@ fn rail_item(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             icon,
-            egui::FontId::proportional(15.0),
-            fg,
+            egui::FontId::proportional(super::page_icon_size(page, 15.0)),
+            icon_color,
         );
     }
 

@@ -1,8 +1,7 @@
 use crate::app::state::AppState;
 use crate::config::{ThemeKind, UiStyle};
 use crate::ui::components::{
-    badge, badge_accent, button_row, draw_cute_avatar, pill_tab_button, provider_card, step_rail,
-    wizard_frame,
+    badge, badge_accent, button_row, pill_tab_button, provider_card, step_rail, wizard_frame,
 };
 use crate::ui::theme::{control_radius, palette, palette_for, type_scale};
 use egui::{Color32, CornerRadius, RichText, Stroke};
@@ -29,11 +28,11 @@ const INTRO_FEATURES: [(&str, &str, &str); 3] = [
 
 const QUICK_THEMES: [(ThemeKind, &str); 6] = [
     (ThemeKind::Aether, "Aether"),
+    (ThemeKind::Christmas, "Frosted"),
     (ThemeKind::Obsidian, "OLED"),
     (ThemeKind::Emerald, "Emerald"),
     (ThemeKind::PaperLight, "Paper"),
     (ThemeKind::FrostLight, "Frost"),
-    (ThemeKind::Monochrome, "Mono"),
 ];
 
 pub fn background_id() -> egui::Id {
@@ -195,6 +194,41 @@ fn paint_background(ui: &mut egui::Ui, rect: egui::Rect) {
             egui::pos2(rect.right(), bot_y),
         );
         painter.rect_filled(fog_rect, 0, Color32::from_rgba_unmultiplied(28, 25, 38, 90));
+        return;
+    }
+
+    if crate::ui::theme::current_theme(&ctx) == ThemeKind::Christmas {
+        if let Some(tex) = crate::ui::components::aurora_texture(
+            &ctx,
+            "aurora-onboarding",
+            crate::ui::components::AURORA_ONBOARDING_BYTES,
+        ) {
+            crate::ui::components::draw_cover_image(&painter, rect, &tex);
+            painter.rect_filled(rect, 0, Color32::from_rgba_unmultiplied(4, 10, 22, 72));
+            let lower = egui::Rect::from_min_max(
+                egui::pos2(rect.left(), rect.top() + rect.height() * 0.55),
+                rect.right_bottom(),
+            );
+            painter.rect_filled(lower, 0, Color32::from_rgba_unmultiplied(4, 10, 22, 66));
+            crate::ui::components::draw_snowfall(&painter, rect, &ctx);
+            return;
+        }
+        crate::ui::components::draw_aurora_scene(&painter, rect, true);
+        let bot_y = rect.bottom();
+        let hero_h = (rect.height() * 0.36).clamp(150.0, 280.0);
+        crate::ui::components::draw_decorated_pine(
+            &painter,
+            egui::pos2(rect.left() + 72.0, bot_y - 14.0),
+            hero_h,
+            (hero_h * 0.58).max(110.0),
+        );
+        crate::ui::components::draw_decorated_pine(
+            &painter,
+            egui::pos2(rect.right() - 80.0, bot_y - 12.0),
+            hero_h * 0.8,
+            (hero_h * 0.48).max(96.0),
+        );
+        crate::ui::components::draw_snowfall(&painter, rect, &ctx);
         return;
     }
 
@@ -376,15 +410,25 @@ fn wordmark(ui: &mut egui::Ui) {
             );
             ui.add_space(6.0);
         }
-        ui.label(
-            RichText::new("MONORYX")
-                .size(24.0)
-                .strong()
-                .color(if is_halloween {
-                    Color32::from_rgb(255, 235, 215)
-                } else {
-                    p.text
-                }),
+        ui.allocate_ui_with_layout(
+            egui::vec2(176.0, 30.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let (mark_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+                crate::ui::components::draw_logo_mark(ui.painter(), mark_rect);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("MONORYX")
+                        .size(24.0)
+                        .strong()
+                        .color(if is_halloween {
+                            Color32::from_rgb(255, 235, 215)
+                        } else {
+                            p.text
+                        }),
+                );
+            },
         );
         ui.label(
             RichText::new("Play. Modify. Nothing else.")
@@ -433,7 +477,7 @@ fn intro(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
     );
 
     let tile_corner = CornerRadius::same(control_radius(ctx).max(8));
-    for (icon, title, detail) in INTRO_FEATURES {
+    for (icon_index, (_icon, title, detail)) in INTRO_FEATURES.iter().enumerate() {
         egui::Frame::new()
             .fill(p.elevated2)
             .stroke(Stroke::new(1.0_f32, p.border))
@@ -449,24 +493,61 @@ fn intro(state: &mut AppState, ctx: &egui::Context, ui: &mut egui::Ui) {
                         CornerRadius::same(7),
                         p.elevated.lerp_to_gamma(p.accent, 0.16),
                     );
-                    ui.painter().text(
-                        badge_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        icon,
-                        egui::FontId::proportional(13.0),
-                        p.accent,
-                    );
+                    let bc = badge_rect.center();
+                    match icon_index {
+                        0 => {
+                            let r = 7.0;
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![
+                                    egui::pos2(bc.x, bc.y - r),
+                                    egui::pos2(bc.x + r * 0.3, bc.y - r * 0.3),
+                                    egui::pos2(bc.x + r, bc.y),
+                                    egui::pos2(bc.x + r * 0.3, bc.y + r * 0.3),
+                                    egui::pos2(bc.x, bc.y + r),
+                                    egui::pos2(bc.x - r * 0.3, bc.y + r * 0.3),
+                                    egui::pos2(bc.x - r, bc.y),
+                                    egui::pos2(bc.x - r * 0.3, bc.y - r * 0.3),
+                                ],
+                                p.accent,
+                                Stroke::NONE,
+                            ));
+                        }
+                        1 => {
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![
+                                    egui::pos2(bc.x + 2.5, bc.y - 8.0),
+                                    egui::pos2(bc.x - 3.5, bc.y + 1.5),
+                                    egui::pos2(bc.x - 0.5, bc.y + 1.5),
+                                    egui::pos2(bc.x - 2.5, bc.y + 8.0),
+                                    egui::pos2(bc.x + 3.5, bc.y - 1.5),
+                                    egui::pos2(bc.x + 0.5, bc.y - 1.5),
+                                ],
+                                p.accent,
+                                Stroke::NONE,
+                            ));
+                        }
+                        _ => {
+                            ui.painter().circle_filled(bc, 5.5, p.accent);
+                            ui.painter().circle_filled(
+                                bc + egui::vec2(-1.5, -1.5),
+                                1.8,
+                                p.elevated2,
+                            );
+                        }
+                    }
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new(title)
+                            RichText::new(*title)
                                 .size(type_scale::LABEL)
                                 .strong()
                                 .color(p.text),
                         );
                         ui.add(
                             egui::Label::new(
-                                RichText::new(detail).size(type_scale::MICRO).color(p.text2),
+                                RichText::new(*detail)
+                                    .size(type_scale::MICRO)
+                                    .color(p.text2),
                             )
                             .wrap(),
                         );
@@ -613,14 +694,20 @@ fn username(state: &mut AppState, ui: &mut egui::Ui) {
     }
 }
 
-fn companion_preview_card(ui: &mut egui::Ui, username: &str, is_microsoft: bool) {
+fn companion_preview_card(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    username: &str,
+    is_microsoft: bool,
+) {
     let p = palette(ui.ctx());
     let display_name = if username.trim().is_empty() {
         "Explorer"
     } else {
         username.trim()
     };
-    let companion = crate::ui::tour::companion_for_username(display_name);
+    let companion =
+        crate::ui::tour::active_companion(display_name, state.config.companion_choice.as_deref());
     let corner = CornerRadius::same(control_radius(ui.ctx()).max(8));
 
     egui::Frame::new()
@@ -633,7 +720,14 @@ fn companion_preview_card(ui: &mut egui::Ui, username: &str, is_microsoft: bool)
             ui.horizontal(|ui| {
                 let (avatar_rect, _) =
                     ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-                draw_cute_avatar(ui.painter(), avatar_rect, display_name, is_microsoft);
+                let _ = is_microsoft;
+                crate::ui::components::draw_companion_avatar(
+                    ui.painter(),
+                    avatar_rect,
+                    companion.species,
+                    companion.accent,
+                    crate::ui::tour::seasonal_accessory_key_today(),
+                );
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
@@ -648,7 +742,7 @@ fn companion_preview_card(ui: &mut egui::Ui, username: &str, is_microsoft: bool)
                     });
                     ui.label(
                         RichText::new(format!(
-                            "{} · chosen from \"{display_name}\" to be your tour buddy.",
+                            "{} · matched from \"{display_name}\". Pick anyone you like instead.",
                             companion.group_name
                         ))
                         .size(type_scale::MICRO)
@@ -656,15 +750,30 @@ fn companion_preview_card(ui: &mut egui::Ui, username: &str, is_microsoft: bool)
                     );
                 });
             });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                for candidate in crate::ui::tour::all_companions() {
+                    if pill_tab_button(ui, candidate.name, candidate.name == companion.name)
+                        .clicked()
+                    {
+                        state.config.companion_choice = Some(candidate.name.to_string());
+                    }
+                }
+            });
         });
 }
 
 fn microsoft_flow(state: &mut AppState, ui: &mut egui::Ui) {
     let p = palette(ui.ctx());
-    if let Some(profile) = &state.config.microsoft_profile {
-        provider_card(ui, &profile.username, "Microsoft Account", "Connected");
+    let microsoft_username = state
+        .config
+        .microsoft_profile
+        .as_ref()
+        .map(|profile| profile.username.clone());
+    if let Some(username) = microsoft_username {
+        provider_card(ui, &username, "Microsoft Account", "Connected");
         ui.add_space(8.0);
-        companion_preview_card(ui, &profile.username, true);
+        companion_preview_card(state, ui, &username, true);
         ui.add_space(8.0);
         if ui.button("Sign into different account").clicked() {
             state.config.microsoft_profile = None;
@@ -809,17 +918,17 @@ fn offline_flow(state: &mut AppState, ui: &mut egui::Ui) {
         "3 to 16 letters, numbers or _",
     );
     ui.add_space(8.0);
-    let preview_name = if state.onboarding_user.trim().is_empty() {
+    let preview_name: String = if state.onboarding_user.trim().is_empty() {
         state
             .config
             .profile
             .as_ref()
-            .map(|p| p.username.as_str())
-            .unwrap_or("Explorer")
+            .map(|p| p.username.clone())
+            .unwrap_or_else(|| "Explorer".to_string())
     } else {
-        state.onboarding_user.trim()
+        state.onboarding_user.trim().to_string()
     };
-    companion_preview_card(ui, preview_name, false);
+    companion_preview_card(state, ui, &preview_name, false);
     if !state.onboarding_error.is_empty() {
         ui.add_space(8.0);
         ui.label(RichText::new(&state.onboarding_error).color(p.danger));
@@ -1118,7 +1227,7 @@ mod tests {
     #[test]
     fn intro_theme_picker_switches_theme_live() {
         let mut h = Harness::new(0, "");
-        assert_eq!(h.state.config.theme, ThemeKind::Aether);
+        assert_eq!(h.state.config.theme, ThemeKind::seasonal_default_today());
         h.click("Paper");
         assert_eq!(h.state.config.theme, ThemeKind::PaperLight);
         h.click("Studio");

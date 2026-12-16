@@ -162,6 +162,17 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
+                                            if crate::ui::components::compact_danger_button(
+                                                ui, "Delete",
+                                            )
+                                            .on_hover_text(
+                                                "Move this screenshot to the instance trash folder",
+                                            )
+                                            .clicked()
+                                            {
+                                                state.pending_screenshot_delete =
+                                                    Some(entry.path.clone());
+                                            }
                                             if crate::ui::components::compact_secondary_button(
                                                 ui, "Copy",
                                             )
@@ -206,5 +217,44 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
             .clicked()
     {
         state.screenshots_visible_count += 48;
+    }
+
+    if let Some(path) = state.pending_screenshot_delete.clone() {
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "screenshot".to_string());
+        egui::Window::new("Delete screenshot")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                ui.set_width(340.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Move {file_name} to this instance's trash folder (.monoryx-trash/screenshots)? You can recover it from the instance folder later."
+                    ))
+                    .color(p.text2),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if crate::ui::components::danger_button(ui, "Move to trash").clicked() {
+                        match state.delete_screenshot(&path) {
+                            Ok(()) => {
+                                state.pending_screenshot_delete = None;
+                                state.notify("Screenshot moved to trash");
+                            }
+                            Err(error) => {
+                                state.pending_screenshot_delete = None;
+                                state.fail(error);
+                            }
+                        }
+                    }
+                    if crate::ui::components::secondary_button(ui, "Cancel").clicked() {
+                        state.pending_screenshot_delete = None;
+                    }
+                });
+            });
     }
 }

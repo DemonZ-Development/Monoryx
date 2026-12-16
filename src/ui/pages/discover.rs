@@ -2,8 +2,8 @@ use crate::app::events::Page;
 use crate::app::state::AppState;
 use crate::modrinth::search::{DiscoverTab, SortOrder};
 use crate::ui::components::{
-    badge, card_frame, content_primary_button, content_secondary_button, empty_state,
-    hover_card_frame, page_header, thin_progress,
+    badge, badge_accent, badge_ok, badge_warning, card_frame, content_primary_button,
+    content_secondary_button, empty_state, hover_card_frame, page_header, thin_progress,
 };
 use crate::ui::theme::palette;
 use egui::{Color32, CornerRadius, RichText, Stroke};
@@ -111,6 +111,53 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
                 state.search.offset = 0;
                 state.run_search();
             }
+        }
+    });
+
+    ui.horizontal_wrapped(|ui| {
+        if crate::ui::components::pill_tab_button(
+            ui,
+            "All projects",
+            !state.discover_favorites_only,
+        )
+        .clicked()
+        {
+            state.discover_favorites_only = false;
+        }
+        let fav_label = format!("★ Favourites ({})", state.config.favorite_projects.len());
+        if crate::ui::components::pill_tab_button(ui, &fav_label, state.discover_favorites_only)
+            .clicked()
+        {
+            state.discover_favorites_only = !state.discover_favorites_only;
+        }
+        if crate::ui::components::pill_tab_button(
+            ui,
+            "Performance Pack: Sodium + Lithium + Iris",
+            false,
+        )
+        .clicked()
+        {
+            match state.selected() {
+                Some(cfg)
+                    if matches!(
+                        cfg.loader,
+                        crate::instance::config::LoaderKind::Fabric
+                            | crate::instance::config::LoaderKind::Neoforge
+                    ) =>
+                {
+                    crate::app::tasks::install_performance_bundle(state);
+                }
+                _ => state.notify(
+                    "Select a Fabric or NeoForge instance first, then use the Performance Pack.",
+                ),
+            }
+        }
+        if crate::ui::components::pill_tab_button(ui, "Winter shaders", false).clicked() {
+            state.discover_tab = DiscoverTab::Shaders;
+            state.search.project_type = DiscoverTab::Shaders.project_type().to_string();
+            state.search.query = "shader".to_string();
+            state.search.offset = 0;
+            state.run_search();
         }
     });
 
@@ -478,7 +525,11 @@ pub fn show(state: &mut AppState, _ctx: &egui::Context, ui: &mut egui::Ui) {
     ui.add_space(4.0);
 
     {
-        let hits = std::mem::take(&mut state.search_results);
+        let mut hits = std::mem::take(&mut state.search_results);
+        if state.discover_favorites_only {
+            let favorites = state.config.favorite_projects.clone();
+            hits.retain(|hit| favorites.contains(&hit.slug));
+        }
         let two_columns = ui.available_width() >= 1120.0;
         let mut index = 0;
         while index < hits.len() {
@@ -616,8 +667,56 @@ fn show_hit_summary(
         for cat in hit.categories.iter().take(3) {
             badge(ui, cat);
         }
+        let is_favorite = state.config.favorite_projects.contains(&hit.slug);
+        if is_favorite {
+            badge_accent(ui, "★ Favourite");
+        }
+        if state
+            .library_entries
+            .iter()
+            .any(|entry| entry.project_slug.as_deref() == Some(hit.slug.as_str()))
+        {
+            badge_ok(ui, "Installed");
+        }
+        if state.discover_tab == DiscoverTab::Mods {
+            if let Some(instance) = state.selected() {
+                if !hit.versions.is_empty() {
+                    if hit
+                        .versions
+                        .iter()
+                        .any(|v| v == &instance.minecraft_version)
+                    {
+                        badge_ok(
+                            ui,
+                            &format!(
+                                "For MC {} · {}",
+                                instance.minecraft_version,
+                                instance.loader.display_name()
+                            ),
+                        );
+                    } else {
+                        badge_warning(
+                            ui,
+                            &format!("No build shown for MC {}", instance.minecraft_version),
+                        );
+                    }
+                }
+            }
+        }
     });
     ui.horizontal_wrapped(|ui| {
+        let is_favorite = state.config.favorite_projects.contains(&hit.slug);
+        if content_secondary_button(ui, if is_favorite { "★ Saved" } else { "☆ Save" })
+            .on_hover_text("Save to your Discover favourites on this computer")
+            .clicked()
+        {
+            if is_favorite {
+                state.config.favorite_projects.retain(|s| s != &hit.slug);
+            } else {
+                state.config.favorite_projects.push(hit.slug.clone());
+            }
+            state.save_config();
+        }
         if content_secondary_button(ui, "Details").clicked() {
             open_hit_details(state, hit);
         }
@@ -990,31 +1089,115 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
         if !p.gallery.is_empty() {
             ui.add_space(14.0);
             ui.label(RichText::new("GALLERY").size(10.5).strong().color(pal.muted));
-            ui.horizontal_wrapped(|ui| {
-                for image in p.gallery.iter().take(8) {
-                    if image.url.is_empty() {
-                        continue;
+            let mut gallery_urls: Vec<String> = p
+                .gallery
+                .iter()
+                .take(9)
+                .filter(|image| !image.url.is_empty())
+                .map(|image| image.url.clone())
+                .collect();
+            if let Some(first_url) = gallery_urls.first().cloned() {
+                let first_title = p
+                    .gallery
+                    .iter()
+                    .find(|image| image.url == first_url)
+                    .and_then(|image| image.title.clone());
+                state.ensure_thumb_sized(&first_url, 960, 540);
+                let hero_w = ui.available_width().clamp(220.0, 620.0);
+                let hero_h = (hero_w * 0.5).clamp(120.0, 300.0);
+                if let Some(texture) = state.thumbnails.get(&first_url) {
+                    let resp = ui.add(
+                        egui::Image::new((texture.id(), egui::vec2(hero_w, hero_h)))
+                            .fit_to_exact_size(egui::vec2(hero_w, hero_h))
+                            .corner_radius(10)
+                            .sense(egui::Sense::click()),
+                    );
+                    if resp.clicked() {
+                        state.open_project_image(&first_url);
                     }
-                    state.ensure_thumb(&image.url);
-                    let response = if let Some(texture) = state.thumbnails.get(&image.url) {
-                        ui.add(
-                            egui::Image::new((texture.id(), egui::vec2(120.0, 76.0)))
-                                .fit_to_exact_size(egui::vec2(120.0, 76.0))
-                                .corner_radius(6)
-                                .sense(egui::Sense::click()),
-                        )
-                    } else {
-                        let (rect, resp) =
-                            ui.allocate_exact_size(egui::vec2(120.0, 76.0), egui::Sense::click());
-                        ui.painter().rect_filled(rect, 6, pal.elevated2);
-                        resp
-                    };
-                    if response.clicked() {
-                        state.open_project_image(&image.url);
+                    resp.on_hover_text(first_title.as_deref().unwrap_or("View image"));
+                } else if state.failed_thumbs.contains(&first_url) {
+                    crate::ui::components::card_frame(ui, |ui| {
+                        ui.label(
+                            RichText::new("Preview image unavailable")
+                                .size(12.5)
+                                .color(pal.text2),
+                        );
+                        if content_secondary_button(ui, "Open image in browser").clicked() {
+                            let _ = open::that(&first_url);
+                        }
+                    });
+                } else {
+                    let (rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(hero_w, hero_h),
+                        egui::Sense::click(),
+                    );
+                    ui.painter().rect_filled(rect, 10, pal.elevated2);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Loading preview…",
+                        egui::FontId::proportional(13.0),
+                        pal.muted,
+                    );
+                    if resp.clicked() {
+                        state.open_project_image(&first_url);
                     }
-                    response.on_hover_text(image.title.as_deref().unwrap_or("View image"));
                 }
-            });
+                gallery_urls.remove(0);
+            }
+            if !gallery_urls.is_empty() {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    for url in gallery_urls.iter().take(8) {
+                        state.ensure_thumb_sized(url, 480, 300);
+                        if let Some(texture) = state.thumbnails.get(url) {
+                            let resp = ui.add(
+                                egui::Image::new((texture.id(), egui::vec2(150.0, 94.0)))
+                                    .fit_to_exact_size(egui::vec2(150.0, 94.0))
+                                    .corner_radius(8)
+                                    .sense(egui::Sense::click()),
+                            );
+                            if resp.clicked() {
+                                state.open_project_image(url);
+                            }
+                            resp.on_hover_text("View image");
+                        } else if state.failed_thumbs.contains(url) {
+                            let (rect, resp) = ui.allocate_exact_size(
+                                egui::vec2(150.0, 94.0),
+                                egui::Sense::click(),
+                            );
+                            ui.painter().rect_filled(rect, 8, pal.elevated2);
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "Unavailable",
+                                egui::FontId::proportional(11.0),
+                                pal.muted,
+                            );
+                            if resp.clicked() {
+                                let _ = open::that(url);
+                            }
+                        } else {
+                            let (rect, resp) = ui.allocate_exact_size(
+                                egui::vec2(150.0, 94.0),
+                                egui::Sense::click(),
+                            );
+                            ui.painter().rect_filled(rect, 8, pal.elevated2);
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "Loading…",
+                                egui::FontId::proportional(11.0),
+                                pal.muted,
+                            );
+                            if resp.clicked() {
+                                state.open_project_image(url);
+                            }
+                        }
+                    }
+                });
+            }
         }
         if let Some(body) = &p.body {
             if !body.trim().is_empty() && body.trim() != p.description.trim() {
@@ -1025,7 +1208,11 @@ fn show_detail(state: &mut AppState, ui: &mut egui::Ui) {
                         .strong()
                         .color(pal.muted),
                 );
-                if let Some(url) = crate::ui::markdown::show(ui, &state.markdown_blocks) {
+                let blocks = std::mem::take(&mut state.markdown_blocks);
+                let clicked =
+                    crate::ui::markdown::show_project(ui, &blocks, state);
+                state.markdown_blocks = blocks;
+                if let Some(url) = clicked {
                     state.open_project_image(&url);
                 }
             }

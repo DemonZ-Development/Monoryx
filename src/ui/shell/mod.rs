@@ -39,6 +39,7 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
     state.poll_events(ctx);
     state.poll_instance_updates();
     state.sync_discord();
+    state.sync_music(ctx);
 
     if state.launcher_hidden {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -69,6 +70,19 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
     if state.page != Page::Onboarding {
         crate::ui::pages::onboarding::release_background(ctx);
     }
+    if state.page != Page::Settings {
+        crate::ui::components::release_theme_emblem_atlas(ctx);
+        ctx.data_mut(|data| {
+            data.remove::<u8>(egui::Id::new("appearance-tab-trim-pass"));
+            data.remove::<Vec<String>>(egui::Id::new("cached-custom-fonts"));
+            data.remove::<bool>(egui::Id::new("custom-music-checked"));
+        });
+    }
+    crate::ui::components::release_inactive_surface_textures(
+        ctx,
+        state.config.theme == crate::config::ThemeKind::Christmas,
+        matches!(state.page, Page::Home | Page::Instances),
+    );
 
     if state.page == Page::Onboarding {
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -140,17 +154,16 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
                                 {
                                     crate::ui::changelog::open_available_update(state);
                                 }
-                                if let Some(_dl) = &update.download_url {
+                                if let Some(dl) = &update.download_url {
                                     if crate::ui::components::secondary_button(ui, "Download")
                                         .clicked()
                                     {
-                                        #[cfg(target_os = "windows")]
-                                        {
+                                        if update.download_asset.is_some() {
                                             state.download_launcher_update();
                                             state.set_page(Page::Settings);
+                                        } else {
+                                            let _ = open::that(dl);
                                         }
-                                        #[cfg(not(target_os = "windows"))]
-                                        let _ = open::that(_dl);
                                     }
                                 }
                             }
@@ -175,6 +188,61 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
         .show(ctx, |ui| {
             if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Halloween {
                 crate::ui::components::draw_halloween_shell_artwork(ui.painter(), ui.max_rect());
+            }
+            if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas {
+                if let Some(tex) = crate::ui::components::aurora_texture(
+                    ui.ctx(),
+                    "aurora-hero",
+                    crate::ui::components::AURORA_HERO_BYTES,
+                ) {
+                    let panel = ui.painter().clip_rect();
+                    let banner_w = (panel.width() * 0.46).clamp(300.0, 660.0);
+                    let banner_h = (panel.height() * 0.30).clamp(150.0, 230.0);
+                    let banner_rect = egui::Rect::from_min_size(
+                        egui::pos2(panel.right() - banner_w, panel.top()),
+                        egui::vec2(banner_w, banner_h),
+                    );
+                    crate::ui::components::draw_feathered_image(
+                        ui.painter(),
+                        banner_rect,
+                        &tex,
+                        0.58,
+                        0.20,
+                        |u, v| {
+                            let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+                            let left = smooth((u / 0.74).clamp(0.0, 1.0));
+                            let bottom = smooth(((1.0 - v) / 0.80).clamp(0.0, 1.0));
+                            0.90 * left.powf(1.1) * bottom.powf(1.3)
+                        },
+                    );
+                }
+            }
+            if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas {
+                let panel = ui.painter().clip_rect();
+                let scrim_height = 96.0_f32;
+                let steps = 24;
+                for step in 0..steps {
+                    let t = step as f32 / steps as f32;
+                    let alpha = ((1.0 - t) * (1.0 - t) * 118.0).round() as u8;
+                    if alpha == 0 {
+                        continue;
+                    }
+                    let strip = egui::Rect::from_min_size(
+                        egui::pos2(panel.left(), panel.top() + t * scrim_height),
+                        egui::vec2(panel.width(), scrim_height / steps as f32 + 0.5),
+                    );
+                    ui.painter().rect_filled(
+                        strip,
+                        0,
+                        Color32::from_rgba_unmultiplied(8, 18, 34, alpha),
+                    );
+                }
+            }
+            if crate::ui::theme::current_theme(ctx) == crate::config::ThemeKind::Christmas
+                && state.config.snowfall_enabled
+                && !state.config.boost_mode
+            {
+                crate::ui::components::draw_snowfall(ui.painter(), ui.max_rect(), ui.ctx());
             }
             let page_id = egui::Id::new("page-transition");
             let changed = ctx.data_mut(|data| {
@@ -228,6 +296,8 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
         });
 
     crate::ui::palette::show(state, ctx);
+    maybe_seasonal_card(state);
+    show_seasonal_card(state, ctx);
     crate::ui::tour::show(state, ctx);
     crate::ui::changelog::show_floating_update_toast(state, ctx);
     handle_drag_and_drop(state, ctx);
@@ -243,6 +313,173 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
         ctx.request_repaint_after(std::time::Duration::from_millis(120));
     } else if state.notice_at.is_some() {
         ctx.request_repaint_after(std::time::Duration::from_millis(400));
+    }
+}
+
+fn wrapped_lines(state: &AppState) -> Vec<String> {
+    let total_secs: u64 = state.instance_list.iter().map(|i| i.play_time_secs).sum();
+    if total_secs < 60 {
+        return Vec::new();
+    }
+    let mut lines = vec![format!(
+        "You played {} this year across {} instance(s).",
+        crate::ui::theme::format_playtime(total_secs),
+        state.instance_list.len()
+    )];
+    if let Some(fav) = state
+        .instance_list
+        .iter()
+        .max_by_key(|i| i.play_time_secs)
+        .filter(|i| i.play_time_secs > 0)
+    {
+        lines.push(format!(
+            "Most played: {} ({})",
+            fav.name,
+            crate::ui::theme::format_playtime(fav.play_time_secs)
+        ));
+    }
+    let mut top_server: Option<(&str, u64)> = None;
+    for inst in &state.instance_list {
+        for (addr, secs) in &inst.server_playtime_secs {
+            if top_server.is_none_or(|(_, best)| *secs > best) {
+                top_server = Some((addr, *secs));
+            }
+        }
+    }
+    if let Some((addr, secs)) = top_server {
+        lines.push(format!(
+            "Favourite server: {addr} ({})",
+            crate::ui::theme::format_playtime(secs)
+        ));
+    }
+    lines
+}
+
+fn maybe_seasonal_card(state: &mut AppState) {
+    if state.holiday_card.is_some() || state.page == Page::Onboarding {
+        return;
+    }
+    use chrono::Datelike as _;
+    let today = chrono::Local::now().date_naive();
+    let (year, month, day) = (today.year(), today.month(), today.day());
+    let username = state
+        .config
+        .active_account_ref()
+        .map(|a| a.username().to_string())
+        .unwrap_or_else(|| "Explorer".to_string());
+    let companion =
+        crate::ui::tour::active_companion(&username, state.config.companion_choice.as_deref());
+    if let Some(holiday) = crate::ui::tour::holiday_for(month, day) {
+        let key = format!("{year}-{}", holiday.key());
+        if state.config.last_holiday_greeting.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        let mut lines = vec![companion.holiday_greeting(holiday, &username)];
+        if holiday == crate::ui::tour::Holiday::NewYear {
+            lines.extend(wrapped_lines(state));
+        }
+        state.holiday_card = Some(crate::app::state::SeasonalCard {
+            key,
+            title: format!("{} wishes you well", companion.name),
+            lines,
+            suggestion: false,
+        });
+        return;
+    }
+    let wrapped_window = (month == 12 && day >= 26) || (month == 1 && day <= 7);
+    if wrapped_window {
+        let key = format!("wrapped-{year}");
+        if state.config.last_holiday_greeting.as_deref() != Some(key.as_str()) {
+            let lines = wrapped_lines(state);
+            if !lines.is_empty() {
+                state.holiday_card = Some(crate::app::state::SeasonalCard {
+                    key,
+                    title: format!("Your year with {}", companion.name),
+                    lines,
+                    suggestion: false,
+                });
+                return;
+            }
+        }
+    }
+    let christmas_window = month == 12 && (1..=26).contains(&day);
+    if christmas_window
+        && state.config.theme != crate::config::ThemeKind::Christmas
+        && !state.config.dismissed_christmas_suggestion
+    {
+        state.holiday_card = Some(crate::app::state::SeasonalCard {
+            key: format!("christmas-suggestion-{year}"),
+            title: "The Frosted Aurora winter theme is here".to_string(),
+            lines: vec![
+                format!(
+                    "{} has a deep-navy frosted look with ice-cyan accents, aurora skies, and gentle snow.",
+                    companion.name
+                ),
+                "Preview it now, or keep your current theme. Your saved theme stays yours either way."
+                    .to_string(),
+            ],
+            suggestion: true,
+        });
+    }
+}
+
+fn show_seasonal_card(state: &mut AppState, ctx: &egui::Context) {
+    let Some(card) = state.holiday_card.clone() else {
+        return;
+    };
+    let p = palette(ctx);
+    let mut dismiss = false;
+    let mut apply_christmas = false;
+    egui::Window::new(card.title.clone())
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -14.0))
+        .frame(
+            egui::Frame::new()
+                .fill(p.elevated)
+                .stroke(Stroke::new(1.0_f32, p.border))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(14))
+                .shadow(egui::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 0,
+                    color: Color32::from_black_alpha(120),
+                }),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(330.0);
+            for line in &card.lines {
+                ui.add(egui::Label::new(RichText::new(line).size(12.5).color(p.text2)).wrap());
+                ui.add_space(4.0);
+            }
+            ui.horizontal(|ui| {
+                if card.suggestion {
+                    if crate::ui::components::primary_button(ui, "Preview Frosted Aurora").clicked()
+                    {
+                        apply_christmas = true;
+                    }
+                    if crate::ui::components::secondary_button(ui, "Not now").clicked() {
+                        dismiss = true;
+                    }
+                } else if crate::ui::components::primary_button(ui, "Nice, thanks!").clicked() {
+                    dismiss = true;
+                }
+            });
+        });
+    if apply_christmas {
+        state.config.theme = crate::config::ThemeKind::Christmas;
+        state.config.last_holiday_greeting = Some(card.key.clone());
+        state.save_config();
+        state.holiday_card = None;
+        state.notify("Frosted Aurora theme applied");
+    } else if dismiss {
+        if card.suggestion {
+            state.config.dismissed_christmas_suggestion = true;
+        }
+        state.config.last_holiday_greeting = Some(card.key);
+        state.save_config();
+        state.holiday_card = None;
     }
 }
 
@@ -382,7 +619,34 @@ fn handle_overlays(state: &mut AppState, ctx: &egui::Context) {
                             let _ = open::that(parent);
                         }
                     }
+                    if crate::ui::components::danger_button(ui, "Delete").clicked() {
+                        state.pending_screenshot_delete = Some(current.clone());
+                    }
                 });
+                if state.pending_screenshot_delete.as_deref() == Some(current.as_path()) {
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Move this screenshot to the instance trash folder?")
+                                .color(p.text2),
+                        );
+                        if crate::ui::components::danger_button(ui, "Move to trash").clicked() {
+                            match state.delete_screenshot(&current) {
+                                Ok(()) => {
+                                    state.pending_screenshot_delete = None;
+                                    state.notify("Screenshot moved to trash");
+                                }
+                                Err(error) => {
+                                    state.pending_screenshot_delete = None;
+                                    state.fail(error);
+                                }
+                            }
+                        }
+                        if crate::ui::components::secondary_button(ui, "Cancel").clicked() {
+                            state.pending_screenshot_delete = None;
+                        }
+                    });
+                }
             });
         if close {
             state.screenshot_viewer = None;
@@ -895,6 +1159,40 @@ fn show_edit_general(
             });
             ui.add_space(4.0);
             ui.checkbox(&mut cfg.pinned, "Pin this instance to top of lists");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Banner:").size(12.0).color(p.text2));
+                let current = if cfg.banner_style.is_empty() {
+                    "auto".to_string()
+                } else {
+                    cfg.banner_style.clone()
+                };
+                let mut pick = current.clone();
+                egui::ComboBox::from_id_salt("edit-instance-banner")
+                    .selected_text(if current == "auto" {
+                        "Auto".to_string()
+                    } else {
+                        current.clone()
+                    })
+                    .show_ui(ui, |ui| {
+                        for style in crate::ui::components::banner_styles() {
+                            let label = if style == "auto" {
+                                "Auto (per instance)".to_string()
+                            } else {
+                                style.to_string()
+                            };
+                            ui.selectable_value(&mut pick, style.to_string(), label);
+                        }
+                    });
+                if pick != current {
+                    cfg.banner_style = if pick == "auto" { String::new() } else { pick };
+                }
+                ui.label(
+                    RichText::new("Original generated artwork, no screenshots needed.")
+                        .size(11.0)
+                        .color(p.muted),
+                );
+            });
         });
     });
 
@@ -933,6 +1231,160 @@ fn show_edit_general(
                 };
                 crate::ui::components::badge(ui, &loader_text);
             });
+
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("UPGRADE MINECRAFT VERSION")
+                    .size(11.0)
+                    .strong()
+                    .color(p.text),
+            );
+            if cfg.loader == crate::instance::config::LoaderKind::Custom {
+                ui.label(
+                    RichText::new(
+                        "Custom Software instances cannot be upgraded automatically. Create a new instance for the target version and copy your saves and mods over.",
+                    )
+                    .size(11.5)
+                    .color(p.text2),
+                );
+            } else {
+                let options: Vec<String> = state
+                    .selected_version_list()
+                    .into_iter()
+                    .filter(|v| v != &cfg.minecraft_version)
+                    .collect();
+                if state.upgrade_target.is_empty()
+                    || state
+                        .upgrade_assessment
+                        .as_ref()
+                        .is_some_and(|a| a.from_version != cfg.minecraft_version)
+                {
+                    if let Some(first) = options.first() {
+                        state.upgrade_target.clone_from(first);
+                    }
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if !options.is_empty() {
+                        let mut pick = state.upgrade_target.clone();
+                        egui::ComboBox::from_id_salt("mc-upgrade-target")
+                            .selected_text(pick.clone())
+                            .show_ui(ui, |ui| {
+                                for option in options.iter().take(60) {
+                                    ui.selectable_value(&mut pick, option.clone(), option.clone());
+                                }
+                            });
+                        if pick != state.upgrade_target {
+                            state.upgrade_target = pick;
+                            state.upgrade_assessment = None;
+                            state.upgrade_confirm_for = None;
+                        }
+                    }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.upgrade_target)
+                            .desired_width(110.0)
+                            .hint_text("e.g. 26.4"),
+                    );
+                });
+                ui.label(
+                    RichText::new(
+                        "Type any version ID here, including betas when enabled. Upgrading keeps your worlds, quarantines mods built for other versions instead of deleting them, and can be rolled back.",
+                    )
+                    .size(11.5)
+                    .color(p.text2),
+                );
+                if let Some(report) = &state.upgrade_assessment {
+                    if report.from_version == cfg.minecraft_version
+                        && report.to_version == state.upgrade_target.trim()
+                    {
+                        ui.add_space(4.0);
+                        for line in report.summary_lines() {
+                            ui.label(RichText::new(line).size(11.5).color(p.text2));
+                        }
+                    }
+                }
+                let busy = state.mc_upgrade_busy.as_deref() == Some(&cfg.id)
+                    || state.upgrade_checking
+                    || state.playing.get(&cfg.id).copied().unwrap_or(false);
+                let mut check_compat = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if crate::ui::components::secondary_button(
+                            ui,
+                            if state.upgrade_checking {
+                                "Checking..."
+                            } else {
+                                "Check compatibility"
+                            },
+                        )
+                        .clicked()
+                        {
+                            check_compat = true;
+                        }
+                    });
+                    if busy {
+                        ui.spinner();
+                    } else if state.upgrade_confirm_for.as_deref() == Some(&cfg.id) {
+                        if crate::ui::components::primary_button(
+                            ui,
+                            &format!("Confirm upgrade to {}", state.upgrade_target.trim()),
+                        )
+                        .clicked()
+                        {
+                            crate::app::tasks::upgrade_instance_mc(
+                                state,
+                                cfg.id.clone(),
+                                state.upgrade_target.trim().to_string(),
+                            );
+                        }
+                        if crate::ui::components::secondary_button(ui, "Cancel upgrade").clicked()
+                        {
+                            state.upgrade_confirm_for = None;
+                        }
+                    } else if crate::ui::components::primary_button(
+                        ui,
+                        &format!("Upgrade to {}", state.upgrade_target.trim()),
+                    )
+                    .clicked()
+                    {
+                        state.upgrade_confirm_for = Some(cfg.id.clone());
+                    }
+                });
+                if check_compat {
+                    crate::app::tasks::check_upgrade_compatibility(
+                        state,
+                        cfg.clone(),
+                        state.upgrade_target.clone(),
+                    );
+                }
+                if !cfg.upgrade_history.is_empty() {
+                    if let Some(last) = cfg.upgrade_history.last() {
+                        ui.label(
+                            RichText::new(format!(
+                                "Last upgrade: {} to {} ({})",
+                                last.from_version, last.to_version, last.at
+                            ))
+                            .size(11.5)
+                            .color(p.text2),
+                        );
+                        if crate::ui::components::secondary_button(ui, "Roll back last upgrade")
+                            .clicked()
+                        {
+                            match crate::instance::upgrade::rollback_last_upgrade(
+                                &state.instances,
+                                &cfg.id,
+                            ) {
+                                Ok(rolled) => {
+                                    *cfg = rolled;
+                                    state.upgrade_assessment = None;
+                                    state.upgrade_confirm_for = None;
+                                    state.notify("Upgrade rolled back");
+                                }
+                                Err(error) => state.edit_error = error.user_message(),
+                            }
+                        }
+                    }
+                }
+            }
 
             if !matches!(
                 cfg.loader,
@@ -1300,6 +1752,32 @@ fn show_edit_launch(ui: &mut egui::Ui, cfg: &mut crate::instance::config::Instan
         "--username Steve",
         "Appended to the game command line.",
     );
+
+    ui.add_space(14.0);
+    crate::ui::components::field_label(ui, "SANDBOX");
+    ui.label(
+        RichText::new(
+            "Runs Minecraft with a confined home folder and a scrubbed environment. On Linux this uses a bubblewrap filesystem sandbox when installed; on Windows and macOS it confines HOME and removes loader-injection variables. Worlds, mods, and saves stay in this instance either way.",
+        )
+        .size(11.5)
+        .color(p.text2),
+    );
+    ui.add_space(4.0);
+    ui.checkbox(&mut cfg.sandbox, "Run this instance in a sandbox");
+    if cfg.sandbox {
+        ui.checkbox(
+            &mut cfg.sandbox_isolate_network,
+            "Block network access in the sandbox (breaks servers and account refresh)",
+        );
+    }
+}
+
+pub(super) fn page_icon_size(page: Page, base: f32) -> f32 {
+    match page {
+        Page::Accounts | Page::Settings => base * 1.15,
+        Page::Home => base * 0.95,
+        _ => base,
+    }
 }
 
 pub(super) fn page_icon(page: Page) -> &'static str {
