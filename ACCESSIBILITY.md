@@ -48,7 +48,7 @@ MONORYX ships desktop builds for **Windows 10/11** (`x64`), **Linux** (`x64`, X1
 If part of MONORYX is hard to read, reach by keyboard, or use with assistive software:
 
 - Open an [Accessibility Report](https://github.com/DemonZ-Development/Monoryx/issues/new?template=accessibility.yml) or [Bug Report](https://github.com/DemonZ-Development/Monoryx/issues/new?template=bug_report.yml) on GitHub.
-- Email `demonzdevelopment@gmail.com.` with `MONORYX Accessibility` in the subject line.
+- Email `demonzdevelopment@gmail.com` with `MONORYX Accessibility` in the subject line.
 - Contact maintainers in the [DemonZ Discord](https://discord.gg/GYsTt96ypf).
 
 Include your operating system, display resolution and scaling percentage, active theme and font scale setting, and a brief note describing what blocked you.
