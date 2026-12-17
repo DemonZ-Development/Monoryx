@@ -1,0 +1,50 @@
+name: Feature Request
+description: Suggest an improvement, launcher capability, or workflow enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Instances & Version Upgrades
+        - Discover & Library (Modrinth / CurseForge)
+        - Sandboxing & Java Runtime
+        - Themes, Layout, Audio & Appearance
+        - Worlds, Servers & Skins
+        - Updater & Platform Packaging
+        - Nexeu & Integrations
+        - Accessibility & Keyboard Shortcuts
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Feature Description
+      description: Describe what you want added or improved.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case
+      description: How does this improve your workflow in MONORYX?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Relevant Platform(s)
+      multiple: true
+      options:
+        - All Platforms
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true

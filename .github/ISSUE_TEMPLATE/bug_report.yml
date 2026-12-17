@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a crash, launch failure, mod install issue, or UI bug in MONORYX
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue in MONORYX. Please do not paste Microsoft tokens, API keys, or sensitive personal paths. For security vulnerabilities, open a private [Security Advisory](https://github.com/DemonZ-Development/Monoryx/security/advisories/new) instead.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System & Install Type
+      options:
+        - Windows Installer (Setup .exe)
+        - Windows Portable (.zip)
+        - macOS Universal (.dmg)
+        - macOS Tarball (.tar.gz)
+        - Linux .deb (Debian / Ubuntu / Mint)
+        - Linux .rpm (Fedora / RHEL / openSUSE)
+        - Linux Arch Package (.pkg.tar.zst)
+        - Linux Installer Script / Portable (.sh / .tar.gz)
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: MONORYX Version
+      placeholder: "e.g. 1.8.0"
+    validations:
+      required: true
+
+  - type: input
+    id: minecraft
+    attributes:
+      label: Minecraft Version & Loader (if applicable)
+      placeholder: "e.g. 1.21.4 Fabric, 1.20.1 Forge, or N/A"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      value: |
+        1. 
+        2. 
+        3. 
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Launcher or Game Logs
+      description: Paste relevant lines from the Logs page or logs folder (redact any private usernames or tokens).
+      render: shell

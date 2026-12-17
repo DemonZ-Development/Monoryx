@@ -1,0 +1,42 @@
+name: Accessibility Report
+description: Report a readability, contrast, font scaling, keyboard navigation, or assistive technology barrier
+title: "[Accessibility]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Accessibility Barrier Type
+      options:
+        - Contrast & Color Readability
+        - Font Size, Typeface & Display Scaling
+        - Keyboard Focus & Shortcut Navigation
+        - Motion, Snowfall & Audio
+        - Screen Reader / Assistive Technology
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Desktop Environment & Display Scaling
+      placeholder: "e.g. Windows 11 at 150% scale, Ubuntu 24.04 Wayland, macOS 15 Retina"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: MONORYX Version
+      placeholder: "e.g. 1.8.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Barrier Description & Suggested Improvement
+      description: Describe where you ran into difficulty and what would make that screen or control easier to use.
+    validations:
+      required: true
