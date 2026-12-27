@@ -182,13 +182,17 @@ pub fn total_memory_mb() -> u64 {
 }
 
 #[must_use]
-pub fn default_max_memory_mb() -> u64 {
-    let total = total_memory_mb();
-    if total == 0 {
+pub fn recommended_max_memory_mb(total_mb: u64) -> u64 {
+    if total_mb == 0 {
         return 2048;
     }
+    let rounded = (total_mb / 4).saturating_add(256) / 512 * 512;
+    rounded.clamp(1024, 6144)
+}
 
-    (total / 4).clamp(1024, 3072)
+#[must_use]
+pub fn default_max_memory_mb() -> u64 {
+    recommended_max_memory_mb(total_memory_mb())
 }
 
 #[must_use]
@@ -671,6 +675,18 @@ mod tests {
     fn default_max_in_range() {
         let v = default_max_memory_mb();
         assert!((1024..=8192).contains(&v) || v == 2048);
+    }
+
+    #[test]
+    fn recommended_max_memory_scales_past_three_gb() {
+        assert_eq!(recommended_max_memory_mb(0), 2048);
+        assert_eq!(recommended_max_memory_mb(4096), 1024);
+        assert_eq!(recommended_max_memory_mb(8192), 2048);
+        assert_eq!(recommended_max_memory_mb(12288), 3072);
+        assert_eq!(recommended_max_memory_mb(16087), 4096);
+        assert_eq!(recommended_max_memory_mb(16384), 4096);
+        assert_eq!(recommended_max_memory_mb(24576), 6144);
+        assert_eq!(recommended_max_memory_mb(32768), 6144);
     }
 
     #[test]
