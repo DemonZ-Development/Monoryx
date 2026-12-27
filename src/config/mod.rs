@@ -606,6 +606,17 @@ impl JvmPreset {
     }
 
     #[must_use]
+    pub const fn flags_for_java(self, java_major: u32) -> &'static str {
+        if matches!(self, Self::GenerationalZgc) && java_major >= 24 {
+            return concat!(
+                "-XX:+UseZGC -XX:+UnlockExperimentalVMOptions ",
+                "-XX:+AlwaysPreTouch -XX:+DisableExplicitGC"
+            );
+        }
+        self.flags()
+    }
+
+    #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
             Self::None => "Vanilla launcher behavior. No extra garbage collector flags injected.",
@@ -626,6 +637,51 @@ impl JvmPreset {
             }
         }
     }
+}
+
+#[must_use]
+pub fn normalize_jvm_args_for_java(args: &str, java_major: u32) -> String {
+    if java_major < 24 || !args.contains("-XX:+ZGenerational") {
+        return args.to_string();
+    }
+    let mut kept = Vec::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let mut token_start = None;
+    for (idx, ch) in args.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && in_quotes {
+            escaped = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            if token_start.is_none() {
+                token_start = Some(idx);
+            }
+            continue;
+        }
+        if ch.is_whitespace() && !in_quotes {
+            if let Some(start) = token_start.take() {
+                let token = &args[start..idx];
+                if token != "-XX:+ZGenerational" {
+                    kept.push(token);
+                }
+            }
+        } else if token_start.is_none() {
+            token_start = Some(idx);
+        }
+    }
+    if let Some(start) = token_start {
+        let token = &args[start..];
+        if token != "-XX:+ZGenerational" {
+            kept.push(token);
+        }
+    }
+    kept.join(" ")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1418,6 +1474,32 @@ mod tests {
             assert!(!preset.label().is_empty());
             assert!(!preset.hint().is_empty());
         }
+    }
+
+    #[test]
+    fn zgc_flags_adapt_to_java_version() {
+        assert!(JvmPreset::GenerationalZgc
+            .flags_for_java(21)
+            .contains("-XX:+ZGenerational"));
+        assert!(JvmPreset::GenerationalZgc
+            .flags_for_java(23)
+            .contains("-XX:+ZGenerational"));
+        let java24 = JvmPreset::GenerationalZgc.flags_for_java(24);
+        assert!(java24.contains("-XX:+UseZGC"));
+        assert!(!java24.contains("-XX:+ZGenerational"));
+        let java25 = JvmPreset::GenerationalZgc.flags_for_java(25);
+        assert!(java25.contains("-XX:+UseZGC"));
+        assert!(!java25.contains("-XX:+ZGenerational"));
+        assert_eq!(
+            JvmPreset::Aikar.flags_for_java(25),
+            JvmPreset::Aikar.flags()
+        );
+        let raw = "-XX:+UseZGC -XX:+ZGenerational -Dlabel=\"hello world\"";
+        assert_eq!(normalize_jvm_args_for_java(raw, 21), raw);
+        assert_eq!(
+            normalize_jvm_args_for_java(raw, 25),
+            "-XX:+UseZGC -Dlabel=\"hello world\""
+        );
     }
 
     #[test]

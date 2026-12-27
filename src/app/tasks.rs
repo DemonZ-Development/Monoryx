@@ -633,12 +633,15 @@ async fn play_inner(
             _ => None,
         },
         fullscreen: cfg.fullscreen,
-        extra_jvm_args: if !cfg.jvm_args.is_empty() {
-            cfg.jvm_args.clone()
-        } else if config.jvm_preset != crate::config::JvmPreset::None {
-            config.jvm_preset.flags().to_string()
-        } else {
-            config.default_jvm_args.clone()
+        extra_jvm_args: {
+            let raw_jvm_args = if !cfg.jvm_args.is_empty() {
+                cfg.jvm_args.clone()
+            } else if config.jvm_preset != crate::config::JvmPreset::None {
+                config.jvm_preset.flags_for_java(rt.major).to_string()
+            } else {
+                config.default_jvm_args.clone()
+            };
+            crate::config::normalize_jvm_args_for_java(&raw_jvm_args, rt.major)
         },
         appcds: {
             let archive = super::appcds::archive_path(instances, instance_id);
