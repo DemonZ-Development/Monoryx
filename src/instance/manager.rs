@@ -267,6 +267,34 @@ impl InstanceManager {
             .unwrap_or(0)
     }
 
+    #[must_use]
+    pub fn has_distant_horizons(&self, id: &str) -> bool {
+        let mods = self.mods_dir(id);
+        std::fs::read_dir(mods)
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    let path = entry.path();
+                    if !path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+                    {
+                        return false;
+                    }
+                    let normalized: String = path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or_default()
+                        .chars()
+                        .filter(|ch| !matches!(ch, '-' | '_' | ' '))
+                        .flat_map(char::to_lowercase)
+                        .collect();
+                    normalized.contains("distanthorizons")
+                })
+            })
+            .unwrap_or(false)
+    }
+
     pub fn set_mod_enabled(&self, id: &str, file_name: &str, enabled: bool) -> Result<PathBuf> {
         self.set_content_enabled(id, file_name, crate::content::ContentKind::Mod, enabled)
     }
@@ -679,5 +707,35 @@ mod tests {
             .join("AlexPlayer.png");
         assert!(csl2.is_file());
         assert_eq!(std::fs::read(csl2).unwrap(), b"alex_data");
+    }
+
+    #[test]
+    fn detects_active_distant_horizons_jars() {
+        let (_d, m) = manager();
+        let inst = m
+            .create(
+                "DH".into(),
+                "26.3".into(),
+                LoaderKind::Fabric,
+                String::new(),
+            )
+            .unwrap();
+        let mods = m.mods_dir(&inst.id);
+        assert!(!m.has_distant_horizons(&inst.id));
+
+        std::fs::write(mods.join("sodium.jar"), b"").unwrap();
+        std::fs::write(mods.join("DistantHorizons-3.5.0.jar.disabled"), b"").unwrap();
+        assert!(!m.has_distant_horizons(&inst.id));
+
+        std::fs::write(mods.join("distant-horizons-2.2.jar"), b"").unwrap();
+        assert!(m.has_distant_horizons(&inst.id));
+
+        std::fs::remove_file(mods.join("distant-horizons-2.2.jar")).unwrap();
+        std::fs::write(
+            mods.join("DistantHorizons-3.5.0-26.3-fabric-neoforge.jar"),
+            b"",
+        )
+        .unwrap();
+        assert!(m.has_distant_horizons(&inst.id));
     }
 }

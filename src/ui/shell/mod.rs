@@ -874,6 +874,10 @@ fn handle_overlays(state: &mut AppState, ctx: &egui::Context) {
                 ui.set_width(max_w);
                 show_edit_dialog(state, ui);
             });
+    } else {
+        ctx.data_mut(|data| {
+            data.remove::<(String, bool)>(egui::Id::new("edit-dh-detected"));
+        });
     }
 
     if state.crash_report.is_some() {
@@ -1703,6 +1707,104 @@ fn show_edit_performance(
         "-Xmx4G",
         "Passed to the JVM before the game class.",
     );
+
+    show_distant_horizons_hint(state, ui, cfg, boost_val);
+}
+
+fn show_distant_horizons_hint(
+    state: &AppState,
+    ui: &mut egui::Ui,
+    cfg: &mut crate::instance::config::InstanceConfig,
+    boost_on: bool,
+) {
+    let cache_id = egui::Id::new("edit-dh-detected");
+    let has_dh = match ui
+        .ctx()
+        .data(|data| data.get_temp::<(String, bool)>(cache_id))
+    {
+        Some((id, detected)) if id == cfg.id => detected,
+        _ => {
+            let detected = state.instances.has_distant_horizons(&cfg.id);
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(cache_id, (cfg.id.clone(), detected)));
+            detected
+        }
+    };
+    if !has_dh {
+        return;
+    }
+
+    let eco_limit = crate::utils::system::default_boost_max_memory_mb();
+    let effective_max_mb = crate::utils::system::game_memory_limit_mb(
+        cfg.memory_max_mb,
+        boost_on,
+        crate::utils::system::default_max_memory_mb(),
+        eco_limit,
+    );
+    let total_mb = crate::utils::system::total_memory_mb();
+    let can_recommend_4gb = total_mb == 0 || total_mb >= 6144;
+    let low_ram = can_recommend_4gb && effective_max_mb < 4096;
+
+    let effective_jvm = if !cfg.jvm_args.trim().is_empty() {
+        cfg.jvm_args.as_str()
+    } else if state.config.jvm_preset != crate::config::JvmPreset::None {
+        state.config.jvm_preset.flags()
+    } else {
+        state.config.default_jvm_args.as_str()
+    };
+    let java_21_plus =
+        crate::java::runtime::required_major_for_version(&cfg.minecraft_version, None)
+            .is_none_or(|major| major >= 21);
+    let needs_zgc = java_21_plus
+        && !effective_jvm.contains("UseZGC")
+        && !effective_jvm.contains("UseShenandoahGC");
+
+    if !low_ram && !needs_zgc {
+        return;
+    }
+
+    let p = palette(ui.ctx());
+    let (message, action_label) = match (low_ram, needs_zgc) {
+        (true, true) => (
+            "Distant Horizons detected. Allocate at least 4 GB RAM and switch to ZGC to reduce stutter.",
+            "Use 4 GB + ZGC",
+        ),
+        (true, false) => (
+            "Distant Horizons detected. Allocate at least 4 GB RAM to avoid low-memory stutter.",
+            "Use 4 GB RAM",
+        ),
+        (false, true) => (
+            "Distant Horizons detected. ZGC reduces GC stutter compared with G1GC on Java 21+.",
+            "Use ZGC",
+        ),
+        (false, false) => return,
+    };
+
+    ui.add_space(10.0);
+    egui::Frame::new()
+        .fill(p.elevated2)
+        .stroke(Stroke::new(1.0_f32, p.warning))
+        .corner_radius(CornerRadius::same(crate::ui::theme::control_radius(
+            ui.ctx(),
+        )))
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.label(RichText::new(message).size(11.5).color(p.text));
+            ui.add_space(6.0);
+            if crate::ui::components::secondary_button(ui, action_label).clicked() {
+                if low_ram {
+                    cfg.memory_max_mb = cfg.memory_max_mb.max(4096);
+                    if boost_on && eco_limit < 4096 {
+                        cfg.boost_mode = Some(false);
+                    }
+                }
+                if needs_zgc {
+                    cfg.jvm_args = crate::config::JvmPreset::GenerationalZgc
+                        .flags()
+                        .to_string();
+                }
+            }
+        });
 }
 
 fn show_edit_launch(ui: &mut egui::Ui, cfg: &mut crate::instance::config::InstanceConfig) {
