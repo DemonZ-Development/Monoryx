@@ -42,8 +42,20 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
     state.sync_music(ctx);
 
     if state.launcher_hidden {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         return;
+    }
+
+    let pending_icon_id = egui::Id::new("pending-window-icon-reapply");
+    let pending_icon_passes =
+        ctx.data_mut(|data| data.get_temp::<u8>(pending_icon_id).unwrap_or(0));
+    if pending_icon_passes > 0 {
+        if pending_icon_passes == 1 {
+            crate::ui::icon::reapply_windows_window_icon();
+            ctx.data_mut(|data| data.remove::<u8>(pending_icon_id));
+        } else {
+            ctx.data_mut(|data| data.insert_temp(pending_icon_id, pending_icon_passes - 1));
+            ctx.request_repaint();
+        }
     }
 
     crate::ui::fonts::note_cjk_scripts(ctx, state.detect_active_cjk_scripts());

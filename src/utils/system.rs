@@ -457,33 +457,6 @@ pub fn find_monoryx_windows(target_pid: Option<u32>) -> Vec<windows_sys::Win32::
 }
 
 #[cfg(target_os = "windows")]
-pub fn show_window_for_current_process(show: bool) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IsIconic, IsZoomed, SetForegroundWindow, ShowWindow, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
-        SW_SHOW,
-    };
-    let hwnds = find_monoryx_windows(Some(std::process::id()));
-    for hwnd in hwnds {
-        unsafe {
-            if show {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                } else if IsZoomed(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_SHOW);
-                    ShowWindow(hwnd, SW_MAXIMIZE);
-                } else {
-                    ShowWindow(hwnd, SW_SHOW);
-                }
-                SetForegroundWindow(hwnd);
-                crate::ui::icon::reapply_windows_window_icon();
-            } else {
-                ShowWindow(hwnd, SW_HIDE);
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
 pub fn restore_any_running_monoryx_window() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IsIconic, IsZoomed, SetForegroundWindow, ShowWindow, SW_MAXIMIZE, SW_RESTORE, SW_SHOW,
@@ -595,9 +568,6 @@ pub fn ensure_window_positioned(start_maximized: bool, force_center: bool) {
         }
     }
 }
-
-#[cfg(not(target_os = "windows"))]
-pub fn show_window_for_current_process(_show: bool) {}
 
 #[cfg(not(target_os = "windows"))]
 pub fn restore_any_running_monoryx_window() {}

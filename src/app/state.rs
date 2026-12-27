@@ -1805,6 +1805,24 @@ impl AppState {
         }
     }
 
+    fn restore_launcher_window(&mut self, ctx: &egui::Context) {
+        self.launcher_hidden = false;
+        self.launcher_minimized = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        if self.config.start_maximized {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+            egui::UserAttentionType::Critical,
+        ));
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new("pending-window-icon-reapply"), 2_u8);
+        });
+        ctx.request_repaint();
+    }
+
     pub(crate) fn handle_event(&mut self, ev: AppEvent, ctx: &egui::Context) {
         match ev {
             AppEvent::HierarchyBuilt(generation, id, result) => {
@@ -2615,19 +2633,7 @@ impl AppState {
                 self.global_status.clear();
                 self.global_frac = None;
                 self.refresh_instances();
-                self.launcher_hidden = false;
-                self.launcher_minimized = false;
-                crate::utils::system::show_window_for_current_process(true);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                if self.config.start_maximized {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-                }
-                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
-                    egui::UserAttentionType::Critical,
-                ));
-                ctx.request_repaint();
+                self.restore_launcher_window(ctx);
             }
             AppEvent::PlaySpawned => {
                 if self.config.close_action == crate::config::CloseAction::Hide {
@@ -2661,7 +2667,19 @@ impl AppState {
                 self.global_status.clear();
                 self.global_frac = None;
                 self.notice.clear();
-                crate::utils::system::trim_process_memory();
+                if self.config.boost_mode
+                    || self.playing.iter().any(|(id, playing)| {
+                        *playing
+                            && self
+                                .instance_list
+                                .iter()
+                                .find(|cfg| &cfg.id == id)
+                                .and_then(|cfg| cfg.boost_mode)
+                                .unwrap_or(false)
+                    })
+                {
+                    crate::utils::system::trim_process_memory();
+                }
                 ctx.request_repaint();
             }
             AppEvent::PlayFinished {
@@ -2697,36 +2715,12 @@ impl AppState {
                     self.log_lines.drain(..keep_from);
                 }
                 if !self.playing.values().any(|p| *p) {
-                    self.launcher_hidden = false;
-                    self.launcher_minimized = false;
-                    crate::utils::system::show_window_for_current_process(true);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    if self.config.start_maximized {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-                    }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
-                        egui::UserAttentionType::Critical,
-                    ));
-                    ctx.request_repaint();
+                    self.restore_launcher_window(ctx);
                 }
             }
             AppEvent::RestoreWindow => {
                 self.error_dialog.clear();
-                self.launcher_hidden = false;
-                self.launcher_minimized = false;
-                crate::utils::system::show_window_for_current_process(true);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                if self.config.start_maximized {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-                }
-                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
-                    egui::UserAttentionType::Critical,
-                ));
-                ctx.request_repaint();
+                self.restore_launcher_window(ctx);
             }
             AppEvent::LauncherUpdate(res) => {
                 self.launcher_update_loading = false;

@@ -368,24 +368,23 @@ fn play_instance_target(
         .await
         {
             Ok((code, log_file, launched_at)) => {
-                crate::utils::system::show_window_for_current_process(true);
                 let _ = tx.send(AppEvent::PlayFinished {
                     id: instance_id.clone(),
                     code,
                     log_file: Some(log_file),
                     launched_at: Some(launched_at),
                 });
+                egui_ctx.request_repaint();
             }
             Err(e) => {
-                crate::utils::system::show_window_for_current_process(true);
                 let _ = tx.send(AppEvent::OperationFinished(operation_id, Err(e.clone())));
                 let _ = tx.send(AppEvent::Error(e));
                 let _ = tx.send(AppEvent::PlayFailed(instance_id.clone()));
+                egui_ctx.request_repaint();
             }
         }
         discord.game_finished(&instance_id);
         let _ = tx.send(AppEvent::AppCdsRecorded(instance_id.clone()));
-        crate::utils::system::show_window_for_current_process(true);
         egui_ctx.request_repaint();
     });
 }
@@ -730,9 +729,6 @@ async fn play_inner(
     let _ = instances.mark_played(instance_id);
     let _ = tx.send(AppEvent::OperationFinished(operation_id.clone(), Ok(())));
     let _ = tx.send(AppEvent::PlaySpawned);
-    if config.close_action == crate::config::CloseAction::Hide {
-        crate::utils::system::show_window_for_current_process(false);
-    }
     egui_ctx.request_repaint();
     let activity = proc.activity_handle();
     let mut game_window = crate::minecraft::game_window::GameWindow::new(proc.process_id());
@@ -766,7 +762,6 @@ async fn play_inner(
             }
         }
     };
-    crate::utils::system::show_window_for_current_process(true);
     let code = wait_res.map_err(|e| e.user_message())?;
     if code != 0 {
         let _ = tx.send(AppEvent::PlayLog(format!(
