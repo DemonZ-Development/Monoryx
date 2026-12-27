@@ -125,6 +125,10 @@ struct MonoryxApp {
 }
 
 impl eframe::App for MonoryxApp {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         crate::ui::shell::app_update(&mut self.state, ctx, frame);
     }
