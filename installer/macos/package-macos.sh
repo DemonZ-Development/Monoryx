@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-1.8.1}"
+VERSION="${1:-1.8.2}"
 BIN_DIR="${2:-target/release}"
 OUTPUT_DIR="${3:-dist}"
 

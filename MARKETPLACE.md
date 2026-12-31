@@ -8,7 +8,7 @@
 
 A native Rust launcher for Minecraft Java Edition: isolated instances you can upgrade in place, Modrinth and CurseForge in one search, automatic Java, optional sandboxing, and under 30 MB of RAM while idle.
 
-[![Release](https://img.shields.io/badge/Release-v1.8.1-success.svg)](https://demonz.org/projects/monoryx)
+[![Release](https://img.shields.io/badge/Release-v1.8.2-success.svg)](https://demonz.org/projects/monoryx)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-informational.svg)](https://demonz.org/projects/monoryx)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Source](https://img.shields.io/badge/GitHub-DemonZ--Development%2FMonoryx-black.svg)](https://github.com/DemonZ-Development/Monoryx)
@@ -81,16 +81,16 @@ MONORYX is a single native binary (Rust, egui, OpenGL) with no Electron and no b
 
 ## Installation
 
-**Windows:** run `MONORYX-Setup-1.8.1.exe`, or unzip the portable archive and run `monoryx.exe`.
+**Windows:** run `MONORYX-Setup-1.8.2.exe`, or unzip the portable archive and run `monoryx.exe`.
 
 **macOS:** open the `.dmg` and drag MONORYX to Applications.
 
 **Linux:**
-- Debian, Ubuntu, Mint: `sudo apt install ./monoryx-v1.8.1-linux-x64.deb`
-- Fedora, openSUSE: `sudo dnf install ./monoryx-v1.8.1-linux-x64.rpm`
-- Arch: `sudo pacman -U monoryx-v1.8.1-linux-x64.pkg.tar.zst`
-- Any distro, one line: `curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.8.1/monoryx-installer-linux.sh | bash`
-- Or extract `monoryx-v1.8.1-linux-x64.tar.gz` and run `./install.sh`
+- Debian, Ubuntu, Mint: `sudo apt install ./monoryx-v1.8.2-linux-x64.deb`
+- Fedora, openSUSE: `sudo dnf install ./monoryx-v1.8.2-linux-x64.rpm`
+- Arch: `sudo pacman -U monoryx-v1.8.2-linux-x64.pkg.tar.zst`
+- Any distro, one line: `curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.8.2/monoryx-installer-linux.sh | bash`
+- Or extract `monoryx-v1.8.2-linux-x64.tar.gz` and run `./install.sh`
 
 After launch: create a profile, take or skip the guided tour, create an instance, press Play. Details, sandbox notes, upgrade steps, and troubleshooting live in [README.md](README.md) and [INSTALLATION.md](INSTALLATION.md).
 

@@ -1,10 +1,11 @@
-# MONORYX 1.8.1
+# MONORYX 1.8.2
 
-A maintenance release fixing window restore after a game session, raising the default memory recommendation, correcting ZGC flags on Java 24 and newer, and tightening Minecraft 26.x / 26.4.1 runtime handling.
+A maintenance release fixing window restore and background music stop when launching Minecraft, raising the default memory recommendation, correcting ZGC flags on Java 24 and newer, and tightening Minecraft 26.x / 26.4.1 runtime handling.
 
-## Window, Memory, and Java Fixes
+## Window, Audio, Memory, and Java Fixes
 
 - **Window restore after play:** The launcher window is now shown, focused, and given its taskbar icon back from the UI thread when a game exits or fails to launch, instead of being restored from the background launch task. The window also clears with the active theme background instead of the default surface.
+- **Stop music immediately on launch:** Stops background music directly when Minecraft spawns while hiding or when pause-in-game is enabled, instead of waiting for UI fade-out frames while hidden. Slows background repaint cadence while hidden.
 - **Higher default RAM recommendation:** The suggested game memory now scales past 3 GB — a quarter of system RAM rounded to the nearest 512 MB, capped at 6 GB. A 16 GB system now gets a 4 GB suggestion.
 - **ZGC flags on Java 24+:** The Generational ZGC preset no longer passes `-XX:+ZGenerational` on Java 24 or newer, where generational mode is the default and the option has been removed. Custom JVM args using either the `+` or `-` form are cleaned up at launch on those versions.
 - **Distant Horizons hint:** Edit Instance now detects an active Distant Horizons mod jar and offers a one-click move to at least 4 GB RAM and ZGC for instances still below that. The hint refreshes as mods are added or disabled.

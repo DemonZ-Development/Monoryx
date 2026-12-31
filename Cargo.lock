@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "monoryx"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

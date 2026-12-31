@@ -10,7 +10,7 @@ A lightweight native Minecraft Java Edition launcher written in Rust. Isolated i
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/Release-v1.8.1-success.svg)](https://demonz.org/projects/monoryx)
+[![Version](https://img.shields.io/badge/Release-v1.8.2-success.svg)](https://demonz.org/projects/monoryx)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-informational.svg)](https://demonz.org/projects/monoryx)
 
 [**Download MONORYX**](https://demonz.org/projects/monoryx) | [**Installation Guide**](INSTALLATION.md) | [**Changelog**](CHANGELOG.md) | [**Marketplace Overview**](MARKETPLACE.md) | [**Issue Tracker**](https://github.com/DemonZ-Development/Monoryx/issues)
@@ -28,9 +28,9 @@ A lightweight native Minecraft Java Edition launcher written in Rust. Isolated i
 
 MONORYX downloads the game files and a matching Java runtime for you. Your existing `.minecraft` folder is never touched. Every instance keeps its own mods, worlds, configs, resource packs, shader packs, and screenshots.
 
-## What is new in 1.8.1
+## What is new in 1.8.2
 
-- **Window restore fix after play:** Restores, focuses, and reapplies the taskbar icon strictly from the UI thread when Minecraft closes or fails to launch, clearing frames with the active theme background.
+- **Window restore & music stop fix:** Restores, focuses, and reapplies the taskbar icon strictly from the UI thread when Minecraft closes or fails to launch, clears frames with the active theme background, stops background music immediately on game launch when hiding or pausing in-game, and lowers hidden repaint frequency.
 - **Higher default RAM recommendation:** Scales default game RAM past 3 GB (quarter of system RAM rounded to 512 MB, capped at 6 GB — 4 GB on a 16 GB PC).
 - **Java 24+ ZGC & Distant Horizons hint:** Strips removed `-XX:+ZGenerational` / `-XX:-ZGenerational` flags on Java 24+, and adds a one-click 4 GB / ZGC hint in Edit Instance when Distant Horizons is installed.
 - **Minecraft 26.x / 26.4.1 support:** Resolves Java 25 automatically for 26.x releases and snapshots (and passes version metadata Java requirements to Forge/NeoForge installers).
