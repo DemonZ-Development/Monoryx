@@ -179,5 +179,25 @@ mod tests {
             VersionGroup::of_entry("release", "26.4-pre1"),
             VersionGroup::Beta
         );
+        assert_eq!(
+            VersionGroup::of_entry("release", "26.4.1"),
+            VersionGroup::Release
+        );
+        assert_eq!(
+            VersionGroup::of_entry("snapshot", "26.4.1-rc-4"),
+            VersionGroup::Snapshot
+        );
+        assert_eq!(
+            VersionGroup::of_entry("snapshot", "26.4-pre-3"),
+            VersionGroup::Beta
+        );
+        assert_eq!(
+            VersionGroup::of_entry("snapshot", "26.4-snapshot-10"),
+            VersionGroup::Snapshot
+        );
+        assert_eq!(
+            VersionGroup::of_entry("snapshot", "26w14a"),
+            VersionGroup::Snapshot
+        );
     }
 }

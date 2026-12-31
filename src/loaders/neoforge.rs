@@ -99,16 +99,9 @@ impl ModLoader for NeoForgeLoader {
         })?;
 
         let profile = crate::loaders::forge::read_forge_installer(&tmp)?;
-        if !profile.processors.is_empty() {
-            crate::loaders::forge::run_official_installer(
-                dm,
-                paths,
-                &tmp,
-                minecraft_version,
-                "NeoForge",
-            )
-            .await?;
-        }
+        let fragment: VersionJson = serde_json::from_str(&profile.version_json).map_err(|e| {
+            MonoryxError::LoaderUnavailable(format!("NeoForge version.json parse failed: {e}"))
+        })?;
         let cache = crate::storage::cache::DiskCache::new(
             paths.manifests_dir(),
             std::time::Duration::from_secs(3600),
@@ -122,9 +115,22 @@ impl ModLoader for NeoForgeLoader {
                 MonoryxError::VersionNotFound(format!("Minecraft {minecraft_version} not found"))
             })?;
         let base = fetch_version_json(dm.client(), &cache, minecraft_version, &entry.url).await?;
-        let fragment: VersionJson = serde_json::from_str(&profile.version_json).map_err(|e| {
-            MonoryxError::LoaderUnavailable(format!("NeoForge version.json parse failed: {e}"))
-        })?;
+        let installer_java = fragment
+            .java_version
+            .as_ref()
+            .and_then(|j| j.major_version)
+            .or_else(|| base.java_version.as_ref().and_then(|j| j.major_version));
+        if !profile.processors.is_empty() {
+            crate::loaders::forge::run_official_installer(
+                dm,
+                paths,
+                &tmp,
+                minecraft_version,
+                installer_java,
+                "NeoForge",
+            )
+            .await?;
+        }
         let mut merged = merge_versions(&base, &fragment);
         for lib_name in &profile.libraries {
             if merged.libraries.iter().any(|l| &l.name == lib_name) {

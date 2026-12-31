@@ -766,6 +766,7 @@ mod tests {
         assert!(supports_quick_play("1.20.4"));
         assert!(supports_quick_play("1.21.4"));
         assert!(supports_quick_play("26.1"));
+        assert!(supports_quick_play("26.4.1"));
     }
 
     #[test]
@@ -879,6 +880,97 @@ mod tests {
             parse_reg_query_value(text, r"C:\Program Files\Other\bin\javaw.exe"),
             None
         );
+    }
+
+    #[test]
+    fn builds_launch_plan_for_26_4_1_with_modern_jvm_and_lwjgl_natives() {
+        let os_name = crate::utils::system::mojang_os();
+        let version: VersionJson = serde_json::from_value(serde_json::json!({
+            "id": "26.4.1",
+            "type": "release",
+            "mainClass": "net.minecraft.client.main.Main",
+            "javaVersion": { "component": "java-runtime-epsilon", "majorVersion": 25 },
+            "arguments": {
+                "jvm": [
+                    "-XX:StackShadowPages=32",
+                    "--enable-native-access=ALL-UNNAMED",
+                    "--add-exports",
+                    "java.base/jdk.internal.misc=ALL-UNNAMED",
+                    "-Djava.library.path=${natives_directory}/java",
+                    "-Djna.tmpdir=${natives_directory}/jna",
+                    "-Dorg.lwjgl.system.SharedLibraryExtractPath=${natives_directory}/lwjgl",
+                    "-Dio.netty.native.workdir=${natives_directory}/netty",
+                    "-cp",
+                    "${classpath}"
+                ],
+                "game": [
+                    "--username",
+                    "${auth_player_name}",
+                    "--version",
+                    "${version_name}",
+                    "--gameDir",
+                    "${game_directory}",
+                    "--assetsDir",
+                    "${assets_root}",
+                    "--assetIndex",
+                    "${assets_index_name}",
+                    "--uuid",
+                    "${auth_uuid}",
+                    "--accessToken",
+                    "${auth_access_token}"
+                ]
+            },
+            "libraries": [
+                { "name": "org.lwjgl:lwjgl-sdl:3.4.3-mojang" },
+                {
+                    "name": "org.lwjgl:lwjgl-sdl:3.4.3-mojang:natives-windows",
+                    "rules": [{ "action": "allow", "os": { "name": "windows" } }]
+                },
+                {
+                    "name": "org.lwjgl:lwjgl-sdl:3.4.3-mojang:natives-windows-arm64",
+                    "rules": [{ "action": "allow", "os": { "name": "windows" } }]
+                },
+                {
+                    "name": "org.lwjgl:lwjgl-sdl:3.4.3-mojang:natives-linux",
+                    "rules": [{ "action": "allow", "os": { "name": "linux" } }]
+                },
+                {
+                    "name": "org.lwjgl:lwjgl-vulkan:3.4.3-mojang"
+                }
+            ]
+        }))
+        .unwrap();
+        let mut c = ctx();
+        c.version = version;
+        c.version_id = "26.4.1".into();
+        c.quick_play_multiplayer = Some("play.example.com".into());
+        let plan = build_launch_plan(&c).unwrap();
+        assert!(plan.args.contains(&"-XX:StackShadowPages=32".to_string()));
+        assert!(plan
+            .args
+            .contains(&"--enable-native-access=ALL-UNNAMED".to_string()));
+        let exports_pos = plan.args.iter().position(|a| a == "--add-exports").unwrap();
+        assert_eq!(
+            plan.args.get(exports_pos + 1).map(String::as_str),
+            Some("java.base/jdk.internal.misc=ALL-UNNAMED")
+        );
+        let cp_pos = plan.args.iter().position(|a| a == "-cp").unwrap();
+        let cp = &plan.args[cp_pos + 1];
+        assert!(cp.contains("lwjgl-sdl-3.4.3-mojang.jar"));
+        assert!(cp.contains("lwjgl-vulkan-3.4.3-mojang.jar"));
+        if os_name == "windows" {
+            assert!(cp.contains("natives-windows.jar"));
+            assert!(cp.contains("natives-windows-arm64.jar"));
+            assert!(!cp.contains("natives-linux.jar"));
+        } else if os_name == "linux" {
+            assert!(cp.contains("natives-linux.jar"));
+            assert!(!cp.contains("natives-windows.jar"));
+        }
+        assert!(plan
+            .args
+            .iter()
+            .any(|a| a.ends_with("/lwjgl") || a.ends_with("\\lwjgl")));
+        assert!(plan.args.contains(&"--quickPlayMultiplayer".to_string()));
     }
 }
 

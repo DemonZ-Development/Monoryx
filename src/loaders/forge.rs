@@ -110,9 +110,9 @@ impl ModLoader for ForgeLoader {
         })?;
 
         let profile = read_forge_installer(&tmp)?;
-        if !profile.processors.is_empty() {
-            run_official_installer(dm, paths, &tmp, minecraft_version, "Forge").await?;
-        }
+        let fragment: VersionJson = serde_json::from_str(&profile.version_json).map_err(|e| {
+            MonoryxError::LoaderUnavailable(format!("Forge version.json parse failed: {e}"))
+        })?;
 
         let cache = crate::storage::cache::DiskCache::new(
             paths.manifests_dir(),
@@ -127,10 +127,15 @@ impl ModLoader for ForgeLoader {
                 MonoryxError::VersionNotFound(format!("Minecraft {minecraft_version} not found"))
             })?;
         let base = fetch_version_json(dm.client(), &cache, minecraft_version, &entry.url).await?;
-
-        let fragment: VersionJson = serde_json::from_str(&profile.version_json).map_err(|e| {
-            MonoryxError::LoaderUnavailable(format!("Forge version.json parse failed: {e}"))
-        })?;
+        let installer_java = fragment
+            .java_version
+            .as_ref()
+            .and_then(|j| j.major_version)
+            .or_else(|| base.java_version.as_ref().and_then(|j| j.major_version));
+        if !profile.processors.is_empty() {
+            run_official_installer(dm, paths, &tmp, minecraft_version, installer_java, "Forge")
+                .await?;
+        }
         let mut merged = merge_versions(&base, &fragment);
 
         let mut extra_libs: Vec<Library> = Vec::new();
@@ -226,10 +231,11 @@ pub(crate) async fn run_official_installer(
     paths: &MonoryxPaths,
     installer: &std::path::Path,
     minecraft_version: &str,
+    meta_java_major: Option<u32>,
     loader: &str,
 ) -> Result<()> {
     use crate::java::runtime::{required_major_for_version, select_runtime, JavaMode};
-    let required = required_major_for_version(minecraft_version, None).unwrap_or(17);
+    let required = required_major_for_version(minecraft_version, meta_java_major).unwrap_or(25);
     let found = crate::java::discovery::discover_all(&paths.java_dir()).await;
     let java = if let Some(runtime) = select_runtime(&found, Some(required), &JavaMode::Automatic) {
         runtime.path
@@ -348,5 +354,24 @@ mod tests {
             forge_versions_for_mc(&all, "1.20.1"),
             vec!["47.2.0".to_string(), "47.1.0".to_string()]
         );
+    }
+
+    #[test]
+    fn filters_and_sorts_26_x_versions_without_mixing_patches() {
+        let all = [
+            "26.4-67.0.8",
+            "26.4.1-68.0.4",
+            "26.4.1-68.0.10",
+            "26.3-66.1.14",
+            "26.2-65.1.11",
+            "26.1.2-64.1.9",
+        ]
+        .map(str::to_string);
+        assert_eq!(forge_versions_for_mc(&all, "26.4"), vec!["67.0.8"]);
+        assert_eq!(
+            forge_versions_for_mc(&all, "26.4.1"),
+            vec!["68.0.10", "68.0.4"]
+        );
+        assert_eq!(forge_versions_for_mc(&all, "26.3"), vec!["66.1.14"]);
     }
 }

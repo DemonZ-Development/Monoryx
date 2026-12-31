@@ -94,9 +94,25 @@ pub fn required_major_for_version(minecraft_version: &str, meta_major: Option<u3
         return Some(m);
     }
 
+    if let Some((year, week)) = weekly_snapshot_year_week(minecraft_version) {
+        if year >= 26 {
+            return Some(25);
+        }
+        if (year, week) >= (24, 14) {
+            return Some(21);
+        }
+        if year >= 22 {
+            return Some(17);
+        }
+        if (year, week) >= (21, 19) {
+            return Some(16);
+        }
+        return Some(8);
+    }
+
     if let Ok(v) = semver_like(minecraft_version) {
         if v.0 >= 26 {
-            return None;
+            return Some(25);
         }
         if v >= (1, 20, 5) {
             return Some(21);
@@ -109,6 +125,21 @@ pub fn required_major_for_version(minecraft_version: &str, meta_major: Option<u3
         }
     }
     Some(8)
+}
+
+fn weekly_snapshot_year_week(s: &str) -> Option<(u64, u64)> {
+    let lower = s.trim().to_ascii_lowercase();
+    let (year_str, rest) = lower.split_once('w')?;
+    if year_str.len() != 2 || !year_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits_len == 0 {
+        return None;
+    }
+    let year: u64 = year_str.parse().ok()?;
+    let week: u64 = rest[..digits_len].parse().ok()?;
+    Some((year, week))
 }
 
 fn semver_like(s: &str) -> Result<(u64, u64, u64), ()> {
@@ -159,8 +190,22 @@ mod tests {
         assert_eq!(required_major_for_version("1.19.4", None), Some(17));
         assert_eq!(required_major_for_version("1.12.2", None), Some(8));
         assert_eq!(required_major_for_version("1.21", Some(21)), Some(21));
-        assert_eq!(required_major_for_version("26.4", None), None);
+        assert_eq!(required_major_for_version("26.1", None), Some(25));
+        assert_eq!(required_major_for_version("26.3", None), Some(25));
+        assert_eq!(required_major_for_version("26.4", None), Some(25));
+        assert_eq!(required_major_for_version("26.4.1", None), Some(25));
+        assert_eq!(required_major_for_version("26.4.1-rc-4", None), Some(25));
+        assert_eq!(required_major_for_version("26.4-pre-3", None), Some(25));
+        assert_eq!(
+            required_major_for_version("26.4-snapshot-10", None),
+            Some(25)
+        );
+        assert_eq!(required_major_for_version("26w14a", None), Some(25));
+        assert_eq!(required_major_for_version("24w14a", None), Some(21));
+        assert_eq!(required_major_for_version("24w13a", None), Some(17));
+        assert_eq!(required_major_for_version("21w19a", None), Some(16));
         assert_eq!(required_major_for_version("26.4", Some(25)), Some(25));
+        assert_eq!(required_major_for_version("27.1", Some(26)), Some(26));
         assert_eq!(
             required_major_for_version("26.4-beta-1", Some(25)),
             Some(25)
