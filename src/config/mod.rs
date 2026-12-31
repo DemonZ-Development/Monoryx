@@ -641,7 +641,9 @@ impl JvmPreset {
 
 #[must_use]
 pub fn normalize_jvm_args_for_java(args: &str, java_major: u32) -> String {
-    if java_major < 24 || !args.contains("-XX:+ZGenerational") {
+    if java_major < 24
+        || (!args.contains("-XX:+ZGenerational") && !args.contains("-XX:-ZGenerational"))
+    {
         return args.to_string();
     }
     let mut kept = Vec::new();
@@ -667,7 +669,7 @@ pub fn normalize_jvm_args_for_java(args: &str, java_major: u32) -> String {
         if ch.is_whitespace() && !in_quotes {
             if let Some(start) = token_start.take() {
                 let token = &args[start..idx];
-                if token != "-XX:+ZGenerational" {
+                if token != "-XX:+ZGenerational" && token != "-XX:-ZGenerational" {
                     kept.push(token);
                 }
             }
@@ -677,7 +679,7 @@ pub fn normalize_jvm_args_for_java(args: &str, java_major: u32) -> String {
     }
     if let Some(start) = token_start {
         let token = &args[start..];
-        if token != "-XX:+ZGenerational" {
+        if token != "-XX:+ZGenerational" && token != "-XX:-ZGenerational" {
             kept.push(token);
         }
     }
@@ -1499,6 +1501,12 @@ mod tests {
         assert_eq!(
             normalize_jvm_args_for_java(raw, 25),
             "-XX:+UseZGC -Dlabel=\"hello world\""
+        );
+        let raw_disabled = "-XX:+UseZGC -XX:-ZGenerational -XX:+ZGenerational -XX:+AlwaysPreTouch";
+        assert_eq!(normalize_jvm_args_for_java(raw_disabled, 23), raw_disabled);
+        assert_eq!(
+            normalize_jvm_args_for_java(raw_disabled, 24),
+            "-XX:+UseZGC -XX:+AlwaysPreTouch"
         );
     }
 

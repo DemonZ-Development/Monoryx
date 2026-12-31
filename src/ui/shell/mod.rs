@@ -876,7 +876,7 @@ fn handle_overlays(state: &mut AppState, ctx: &egui::Context) {
             });
     } else {
         ctx.data_mut(|data| {
-            data.remove::<(String, bool)>(egui::Id::new("edit-dh-detected"));
+            data.remove::<(String, bool, f64)>(egui::Id::new("edit-dh-detected"));
         });
     }
 
@@ -1678,6 +1678,9 @@ fn show_edit_performance(
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        let java_major =
+            crate::java::runtime::required_major_for_version(&cfg.minecraft_version, None)
+                .unwrap_or(21);
         for preset in [
             crate::config::JvmPreset::Aikar,
             crate::config::JvmPreset::Shenandoah,
@@ -1685,12 +1688,13 @@ fn show_edit_performance(
             crate::config::JvmPreset::HighThroughput,
             crate::config::JvmPreset::LowMemory,
         ] {
-            let is_active = cfg.jvm_args == preset.flags();
+            let is_active =
+                cfg.jvm_args == preset.flags() || cfg.jvm_args == preset.flags_for_java(java_major);
             if crate::ui::components::pill_tab_button(ui, preset.short_name(), is_active)
                 .on_hover_text(preset.label())
                 .clicked()
             {
-                cfg.jvm_args = preset.flags().to_string();
+                cfg.jvm_args = preset.flags_for_java(java_major).to_string();
             }
         }
         if !cfg.jvm_args.is_empty() && ui.button("Clear").clicked() {
@@ -1718,15 +1722,20 @@ fn show_distant_horizons_hint(
     boost_on: bool,
 ) {
     let cache_id = egui::Id::new("edit-dh-detected");
+    let now = ui.ctx().input(|input| input.time);
     let has_dh = match ui
         .ctx()
-        .data(|data| data.get_temp::<(String, bool)>(cache_id))
+        .data(|data| data.get_temp::<(String, bool, f64)>(cache_id))
     {
-        Some((id, detected)) if id == cfg.id => detected,
+        Some((id, detected, checked_at))
+            if id == cfg.id && now >= checked_at && now - checked_at < 1.0 =>
+        {
+            detected
+        }
         _ => {
             let detected = state.instances.has_distant_horizons(&cfg.id);
             ui.ctx()
-                .data_mut(|data| data.insert_temp(cache_id, (cfg.id.clone(), detected)));
+                .data_mut(|data| data.insert_temp(cache_id, (cfg.id.clone(), detected, now)));
             detected
         }
     };
@@ -1745,16 +1754,16 @@ fn show_distant_horizons_hint(
     let can_recommend_4gb = total_mb == 0 || total_mb >= 6144;
     let low_ram = can_recommend_4gb && effective_max_mb < 4096;
 
+    let java_major = crate::java::runtime::required_major_for_version(&cfg.minecraft_version, None)
+        .unwrap_or(21);
     let effective_jvm = if !cfg.jvm_args.trim().is_empty() {
         cfg.jvm_args.as_str()
     } else if state.config.jvm_preset != crate::config::JvmPreset::None {
-        state.config.jvm_preset.flags()
+        state.config.jvm_preset.flags_for_java(java_major)
     } else {
         state.config.default_jvm_args.as_str()
     };
-    let java_21_plus =
-        crate::java::runtime::required_major_for_version(&cfg.minecraft_version, None)
-            .is_none_or(|major| major >= 21);
+    let java_21_plus = java_major >= 21;
     let needs_zgc = java_21_plus
         && !effective_jvm.contains("UseZGC")
         && !effective_jvm.contains("UseShenandoahGC");
@@ -1800,7 +1809,7 @@ fn show_distant_horizons_hint(
                 }
                 if needs_zgc {
                     cfg.jvm_args = crate::config::JvmPreset::GenerationalZgc
-                        .flags()
+                        .flags_for_java(java_major)
                         .to_string();
                 }
             }
