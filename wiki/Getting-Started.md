@@ -13,26 +13,26 @@ This guide walks through installing MONORYX, completing first-run setup, and lau
 
 ### Windows
 
-1. Download `MONORYX-Setup-1.8.0.exe` (installer) or `monoryx-v1.8.0-windows-x64.zip` (portable).
+1. Download `MONORYX-Setup-1.8.1.exe` (installer) or `monoryx-v1.8.1-windows-x64.zip` (portable).
 2. Run the setup executable to install per-user without administrator rights, or extract the portable archive anywhere you have write permission.
 3. Optional: check the `.mrpack` file association option during setup so double-clicking Modrinth modpacks opens them directly in MONORYX.
 
 ### macOS
 
-1. Download `monoryx-v1.8.0-macos-universal.dmg` (or architecture tarballs `monoryx-v1.8.0-macos-arm64.tar.gz` / `monoryx-v1.8.0-macos-x64.tar.gz`).
+1. Download `monoryx-v1.8.1-macos-universal.dmg` (or architecture tarballs `monoryx-v1.8.1-macos-arm64.tar.gz` / `monoryx-v1.8.1-macos-x64.tar.gz`).
 2. Open the disk image and drag `MONORYX.app` into your `Applications` folder.
 3. If macOS Gatekeeper warns about an unsigned binary on first launch, right-click `MONORYX.app` and select **Open**.
 
 ### Linux
 
-1. **Debian / Ubuntu / Mint:** Download `monoryx-v1.8.0-linux-x64.deb` and install via Software/GDebi or `sudo apt install ./monoryx-v1.8.0-linux-x64.deb`.
-2. **Fedora / openSUSE:** Download `monoryx-v1.8.0-linux-x64.rpm` and install via `sudo dnf install ./monoryx-v1.8.0-linux-x64.rpm`.
-3. **Arch Linux:** Download `monoryx-v1.8.0-linux-x64.pkg.tar.zst` and install via `sudo pacman -U monoryx-v1.8.0-linux-x64.pkg.tar.zst`.
+1. **Debian / Ubuntu / Mint:** Download `monoryx-v1.8.1-linux-x64.deb` and install via Software/GDebi or `sudo apt install ./monoryx-v1.8.1-linux-x64.deb`.
+2. **Fedora / openSUSE:** Download `monoryx-v1.8.1-linux-x64.rpm` and install via `sudo dnf install ./monoryx-v1.8.1-linux-x64.rpm`.
+3. **Arch Linux:** Download `monoryx-v1.8.1-linux-x64.pkg.tar.zst` and install via `sudo pacman -U monoryx-v1.8.1-linux-x64.pkg.tar.zst`.
 4. **All Linux distros (`glibc 2.35+`):** Run the standalone installer directly:
    ```bash
-   curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.8.0/monoryx-installer-linux.sh | bash
+   curl -fsSL https://github.com/DemonZ-Development/Monoryx/releases/download/v1.8.1/monoryx-installer-linux.sh | bash
    ```
-5. For manual offline installation, download `monoryx-v1.8.0-linux-x64.tar.gz`, extract it, and run `./install.sh` or `./monoryx`.
+5. For manual offline installation, download `monoryx-v1.8.1-linux-x64.tar.gz`, extract it, and run `./install.sh` or `./monoryx`.
 
 ## First-Run Onboarding & Guided Quest Tour
 

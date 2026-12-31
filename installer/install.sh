@@ -12,7 +12,7 @@ set -euo pipefail
 APP_NAME="MONORYX"
 BIN_NAME="monoryx"
 REPO="DemonZ-Development/Monoryx"
-DEFAULT_VERSION="1.8.0"
+DEFAULT_VERSION="1.8.1"
 MIN_GLIBC="2.35"
 UPDATES_API_URL="https://demonz.org/api/projects/monoryx/updates?platform=linux"
 
