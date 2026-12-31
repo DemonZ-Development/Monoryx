@@ -487,10 +487,9 @@ impl DownloadManager {
             .expected_size
             .zip(total)
             .map(|(expected, total)| expected.max(total))
-            .map_or_else(
-                || MAX_DOWNLOAD_BYTES,
-                |known| known.saturating_add(SIZE_SLACK_BYTES),
-            );
+            .map_or(MAX_DOWNLOAD_BYTES, |known| {
+                known.saturating_add(SIZE_SLACK_BYTES)
+            });
         let mut stream = resp.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;

@@ -96,24 +96,6 @@ impl Page {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_roundtrip_and_accounts_page() {
-        for page in Page::all() {
-            let s = page.as_str();
-            let parsed = Page::from_page_str(s);
-            assert_eq!(page, parsed);
-            assert!(!page.label().is_empty());
-        }
-        assert_eq!(Page::from_page_str("accounts"), Page::Accounts);
-        assert_eq!(Page::Accounts.label(), "Accounts");
-        assert_eq!(Page::Accounts.as_str(), "accounts");
-    }
-}
-
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum AppEvent {
@@ -240,4 +222,22 @@ pub struct DecodedImage {
 pub struct ImportedInstance {
     pub id: String,
     pub stripped_args: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_roundtrip_and_accounts_page() {
+        for page in Page::all() {
+            let s = page.as_str();
+            let parsed = Page::from_page_str(s);
+            assert_eq!(page, parsed);
+            assert!(!page.label().is_empty());
+        }
+        assert_eq!(Page::from_page_str("accounts"), Page::Accounts);
+        assert_eq!(Page::Accounts.label(), "Accounts");
+        assert_eq!(Page::Accounts.as_str(), "accounts");
+    }
 }

@@ -440,7 +440,10 @@ fn studio_hero(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::Ui) {
                     render_playtime_sparkline(cfg, ui);
                     if let Some((phase, completed, total)) = state.busy_install.get(&cfg.id) {
                         ui.add_space(8.0);
-                        thin_progress(ui, (*total > 1).then(|| *completed as f32 / *total as f32));
+                        thin_progress(
+                            ui,
+                            (*total > 1).then_some(*completed as f32 / *total as f32),
+                        );
                         ui.label(
                             RichText::new(if *total > 1 {
                                 format!("{phase} · {completed}/{total}")
@@ -828,7 +831,10 @@ fn selected_instance(state: &mut AppState, cfg: &InstanceConfig, ui: &mut egui::
             }
         });
         if let Some((phase, completed, total)) = state.busy_install.get(&cfg.id) {
-            thin_progress(ui, (*total > 1).then(|| *completed as f32 / *total as f32));
+            thin_progress(
+                ui,
+                (*total > 1).then_some(*completed as f32 / *total as f32),
+            );
             ui.label(
                 RichText::new(if *total > 1 {
                     format!("{phase} · {completed}/{total}")
