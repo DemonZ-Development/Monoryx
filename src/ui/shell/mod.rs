@@ -30,7 +30,9 @@ pub fn app_update(state: &mut AppState, ctx: &egui::Context, _frame: &mut eframe
         crate::utils::system::trim_process_memory();
     }
     let any_playing = state.playing.values().any(|p| *p);
-    if any_playing {
+    if state.launcher_hidden {
+        ctx.request_repaint_after(std::time::Duration::from_millis(1000));
+    } else if any_playing {
         ctx.request_repaint_after(std::time::Duration::from_millis(300));
     } else {
         ctx.request_repaint_after(std::time::Duration::from_millis(5000));

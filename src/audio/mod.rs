@@ -452,10 +452,10 @@ impl MusicEngine {
                     self.open_device();
                 }
             }
-        } else if self.device.is_some() && current_gain <= 0.0005 {
+        } else if self.device.is_some() {
             let now = Instant::now();
             let since = *self.silent_since.get_or_insert(now);
-            if now.duration_since(since) >= Duration::from_millis(250) {
+            if current_gain <= 0.0005 || now.duration_since(since) >= Duration::from_millis(500) {
                 self.stop();
             }
         }

@@ -2643,6 +2643,9 @@ impl AppState {
                     self.launcher_minimized = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
+                if self.launcher_hidden || self.config.music_pause_in_game {
+                    self.music.stop();
+                }
                 self.thumbnails.clear();
                 self.thumbnails.shrink_to_fit();
                 self.thumbnail_order.clear();
